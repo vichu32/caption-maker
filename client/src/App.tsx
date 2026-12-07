@@ -311,7 +311,7 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
+    <div className="flex min-h-dvh lg:h-dvh w-full flex-col bg-zinc-950 text-zinc-100 lg:overflow-hidden">
       {/* Top Navbar */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-950/90 px-4">
         <div className="flex items-center gap-3">
@@ -403,10 +403,10 @@ export function App() {
           onSelectModel={setSelectedModel}
         />
       ) : (
-        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 min-h-0 overflow-hidden">
+        <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-2.5 sm:p-3 lg:min-h-0 lg:overflow-hidden">
           {/* Left: Video Preview + Timeline */}
           <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-3 min-h-0">
-            <div className="flex-1 min-h-0">
+            <div className="lg:flex-1 min-h-0">
               <VideoPreview
                 video={video}
                 segments={segments}
@@ -431,7 +431,7 @@ export function App() {
           </div>
 
           {/* Right: Caption Editor & Style/Animation Panel */}
-          <aside className="lg:col-span-5 xl:col-span-4 flex flex-col rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-3 min-h-0 overflow-hidden">
+          <aside className="lg:col-span-5 xl:col-span-4 flex flex-col rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-3 min-h-[420px] max-h-[70dvh] lg:max-h-none lg:min-h-0 overflow-hidden">
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-950 p-1 mb-3 border border-zinc-800/80 shrink-0">
               <button
                 onClick={() => setActiveTab('captions')}

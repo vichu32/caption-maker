@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
+import { Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
 import { CaptionSegment, GeminiModelOption } from '../types/caption';
 import { redistributeWordTimings } from '../utils/srt';
 
@@ -158,37 +158,104 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
                     : 'border-zinc-800/90 bg-zinc-900/50 hover:border-zinc-700'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <span className="font-mono text-[11px] font-semibold text-zinc-400">
                   #{index + 1}
                 </span>
 
-                <div className="flex items-center gap-1.5">
-                  <div className="flex items-center gap-1 text-[11px] text-zinc-400">
-                    <Clock className="h-3 w-3" />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Start Time Stepper */}
+                  <div
+                    className="flex items-center rounded-lg border border-zinc-700 bg-zinc-950 overflow-hidden"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTimeChange(
+                          seg,
+                          'startTime',
+                          Math.max(0, Number((seg.startTime - 0.1).toFixed(2)))
+                        )
+                      }
+                      className="px-2 py-1 text-xs font-bold text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700"
+                      title="Start -0.1s"
+                    >
+                      −
+                    </button>
                     <input
                       type="number"
+                      inputMode="decimal"
                       step={0.1}
                       min={0}
                       value={seg.startTime}
-                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) =>
                         handleTimeChange(seg, 'startTime', Number(e.target.value))
                       }
-                      className="w-16 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+                      className="w-12 bg-transparent py-1 text-center font-mono text-xs text-zinc-100 focus:outline-none"
                     />
-                    <span>→</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTimeChange(
+                          seg,
+                          'startTime',
+                          Number((seg.startTime + 0.1).toFixed(2))
+                        )
+                      }
+                      className="px-2 py-1 text-xs font-bold text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700"
+                      title="Start +0.1s"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <span className="text-[11px] text-zinc-500">→</span>
+
+                  {/* End Time Stepper */}
+                  <div
+                    className="flex items-center rounded-lg border border-zinc-700 bg-zinc-950 overflow-hidden"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTimeChange(
+                          seg,
+                          'endTime',
+                          Math.max(0, Number((seg.endTime - 0.1).toFixed(2)))
+                        )
+                      }
+                      className="px-2 py-1 text-xs font-bold text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700"
+                      title="End -0.1s"
+                    >
+                      −
+                    </button>
                     <input
                       type="number"
+                      inputMode="decimal"
                       step={0.1}
                       min={0}
                       value={seg.endTime}
-                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) =>
                         handleTimeChange(seg, 'endTime', Number(e.target.value))
                       }
-                      className="w-16 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+                      className="w-12 bg-transparent py-1 text-center font-mono text-xs text-zinc-100 focus:outline-none"
                     />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleTimeChange(
+                          seg,
+                          'endTime',
+                          Number((seg.endTime + 0.1).toFixed(2))
+                        )
+                      }
+                      className="px-2 py-1 text-xs font-bold text-zinc-300 hover:bg-zinc-800 active:bg-zinc-700"
+                      title="End +0.1s"
+                    >
+                      +
+                    </button>
                   </div>
 
                   <button
@@ -196,7 +263,7 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
                       e.stopPropagation();
                       onSplitSegment(seg);
                     }}
-                    className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                    className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                     title="Split segment in two"
                   >
                     <Scissors className="h-3.5 w-3.5" />
@@ -207,7 +274,7 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
                       e.stopPropagation();
                       onDeleteSegment(seg.id);
                     }}
-                    className="rounded p-1 text-zinc-400 hover:bg-red-950/60 hover:text-red-400"
+                    className="rounded p-1.5 text-zinc-400 hover:bg-red-950/60 hover:text-red-400"
                     title="Delete segment"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

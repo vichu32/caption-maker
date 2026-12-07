@@ -86,8 +86,8 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
   };
 
   return (
-    <div className="flex flex-col items-center justify-center bg-zinc-950/80 rounded-xl border border-zinc-800/80 p-3 h-full min-h-0">
-      <div className="relative flex-1 w-full flex items-center justify-center min-h-0 overflow-hidden">
+    <div className="flex flex-col items-center justify-center bg-zinc-950/80 rounded-xl border border-zinc-800/80 p-2.5 sm:p-3 h-full min-h-0">
+      <div className="relative flex-1 w-full flex items-center justify-center min-h-0 max-h-[46dvh] lg:max-h-full overflow-hidden">
         <div
           className="relative max-h-full max-w-full flex items-center justify-center rounded-lg overflow-hidden bg-black shadow-2xl"
           style={{

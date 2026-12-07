@@ -5,4 +5,14 @@
     scrollbar-width: thin;
     scrollbar-color: #3f3f46 #18181b;
   }
+
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
 }
