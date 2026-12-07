@@ -56,18 +56,6 @@ export function App() {
   const [backendConfigured, setBackendConfigured] = useState<boolean | null>(null);
   const [models, setModels] = useState<GeminiModelOption[]>(DEFAULT_GEMINI_MODELS);
   const [selectedModel, setSelectedModel] = useState<string>('gemini-3.5-flash-lite');
-  const [customApiKey, setCustomApiKey] = useState<string>(() => {
-    return localStorage.getItem('tanglish_gemini_api_key') || '';
-  });
-
-  const handleApiKeyChange = (key: string) => {
-    setCustomApiKey(key);
-    if (key.trim()) {
-      localStorage.setItem('tanglish_gemini_api_key', key.trim());
-    } else {
-      localStorage.removeItem('tanglish_gemini_api_key');
-    }
-  };
   const [video, setVideo] = useState<VideoMetadata | null>(null);
   const [segments, setSegments] = useState<CaptionSegment[]>([]);
   const [style, setStyle] = useState<CaptionStyle>(DEFAULT_CAPTION_STYLE);
@@ -128,14 +116,8 @@ export function App() {
         form.append('model', targetModel);
         form.append('duration', String(targetVideo.duration));
 
-        const headers: Record<string, string> = {};
-        if (customApiKey.trim()) {
-          headers['x-gemini-api-key'] = customApiKey.trim();
-        }
-
         const res = await fetch('/api/transcribe', {
           method: 'POST',
-          headers,
           body: form,
         });
 
@@ -158,7 +140,7 @@ export function App() {
         setTranscribeStatus('');
       }
     },
-    [customApiKey]
+    []
   );
 
   const handleFileSelected = async (file: File) => {
@@ -173,7 +155,7 @@ export function App() {
       const meta = await readVideoMetadata(file);
       setVideo(meta);
 
-      if (backendConfigured !== false || customApiKey.trim()) {
+      if (backendConfigured !== false) {
         await runTranscription(meta, casing, selectedModel);
       }
     } catch (err) {
@@ -419,8 +401,6 @@ export function App() {
           models={models}
           selectedModel={selectedModel}
           onSelectModel={setSelectedModel}
-          customApiKey={customApiKey}
-          onChangeCustomApiKey={handleApiKeyChange}
         />
       ) : (
         <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 min-h-0 overflow-hidden">

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Cpu, Film, KeyRound, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import { Cpu, Film, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { GeminiModelOption } from '../types/caption';
 
 interface VideoUploadProps {
@@ -8,8 +8,6 @@ interface VideoUploadProps {
   models: GeminiModelOption[];
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
-  customApiKey: string;
-  onChangeCustomApiKey: (key: string) => void;
 }
 
 export const VideoUpload: React.FC<VideoUploadProps> = ({
@@ -18,8 +16,6 @@ export const VideoUpload: React.FC<VideoUploadProps> = ({
   models,
   selectedModel,
   onSelectModel,
-  customApiKey,
-  onChangeCustomApiKey,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -52,57 +48,32 @@ export const VideoUpload: React.FC<VideoUploadProps> = ({
           </p>
         </div>
 
-        {backendConfigured === false && !customApiKey.trim() && (
+        {backendConfigured === false && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-4 text-xs text-amber-200">
             <strong className="font-semibold">Backend API key not configured:</strong>{' '}
             Set <code className="rounded bg-zinc-900 px-1.5 py-0.5">GEMINI_API_KEY</code>{' '}
-            in <code className="rounded bg-zinc-900 px-1.5 py-0.5">server/.env</code> or
-            paste your key below to enable automatic Tamil transcription.
+            in <code className="rounded bg-zinc-900 px-1.5 py-0.5">server/.env</code> to
+            enable automatic Tamil transcription.
           </div>
         )}
 
-        {/* Gemini Model & Optional API Key */}
-        <div className="space-y-3 rounded-xl border border-zinc-800/90 bg-zinc-900/60 px-4 py-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-zinc-300">
-              <Cpu className="h-4 w-4 text-amber-400 shrink-0" />
-              <span className="font-medium text-zinc-100">Gemini Model</span>
-            </div>
-            <select
-              value={selectedModel}
-              onChange={(e) => onSelectModel(e.target.value)}
-              className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-100 focus:border-amber-500 focus:outline-none"
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} — {m.description}
-                </option>
-              ))}
-            </select>
+        {/* Gemini Model Selector */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/60 px-4 py-3">
+          <div className="flex items-center gap-2 text-xs text-zinc-300">
+            <Cpu className="h-4 w-4 text-amber-400 shrink-0" />
+            <span className="font-medium text-zinc-100">Gemini Model</span>
           </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-zinc-800/70">
-            <div className="flex items-center gap-2 text-xs text-zinc-300">
-              <KeyRound className="h-4 w-4 text-amber-400 shrink-0" />
-              <div>
-                <span className="font-medium text-zinc-100">Gemini API Key</span>
-                <span className="ml-2 text-zinc-500">
-                  (leave blank to use <code className="text-zinc-400">server/.env</code>)
-                </span>
-              </div>
-            </div>
-            <input
-              type="password"
-              value={customApiKey}
-              onChange={(e) => onChangeCustomApiKey(e.target.value)}
-              placeholder={
-                backendConfigured
-                  ? 'Using server/.env key (optional override)'
-                  : 'Paste AIza... Gemini API key'
-              }
-              className="sm:w-64 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
+          <select
+            value={selectedModel}
+            onChange={(e) => onSelectModel(e.target.value)}
+            className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-100 focus:border-amber-500 focus:outline-none"
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label} — {m.description}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div
