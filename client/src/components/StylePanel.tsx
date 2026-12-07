@@ -1,0 +1,492 @@
+import React, { useEffect, useRef } from 'react';
+import { Check, Sparkles } from 'lucide-react';
+import {
+  ANIMATION_PRESETS,
+  AnimationPreset,
+  CAPCUT_TEMPLATES,
+  CapCutTemplate,
+  CaptionPosition,
+  CaptionSegment,
+  CaptionStyle,
+  DisplayMode,
+  FONT_OPTIONS,
+} from '../types/caption';
+import { renderCaptionsToCanvas } from '../utils/captionRenderer';
+
+interface StylePanelProps {
+  style: CaptionStyle;
+  onChange: (next: CaptionStyle) => void;
+}
+
+const COLOR_SWATCHES = [
+  '#FFFFFF',
+  '#FACC15',
+  '#38BDF8',
+  '#F43F5E',
+  '#34D399',
+  '#A78BFA',
+  '#FB923C',
+];
+
+const DEMO_LOOP_DURATION = 2.4;
+
+const DEMO_SEGMENT: CaptionSegment[] = [
+  {
+    id: 'demo-preview',
+    tamilText: 'உங்கள் வணிகத்தை',
+    tanglishText: 'UNGAL VANIGATHAI',
+    startTime: 0.15,
+    endTime: 2.15,
+    words: [
+      { text: 'UNGAL', startTime: 0.15, endTime: 1.05 },
+      { text: 'VANIGATHAI', startTime: 1.05, endTime: 2.15 },
+    ],
+  },
+];
+
+export const StylePanel: React.FC<StylePanelProps> = ({ style, onChange }) => {
+  const canvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
+  const templateCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
+
+  const update = <K extends keyof CaptionStyle>(key: K, value: CaptionStyle[K]) => {
+    onChange({ ...style, [key]: value });
+  };
+
+  const applyTemplate = (tpl: CapCutTemplate) => {
+    onChange({
+      ...style,
+      ...tpl.style,
+      showBackground: false,
+    });
+  };
+
+  const isTemplateActive = (tpl: CapCutTemplate) =>
+    tpl.style.preset === style.preset &&
+    tpl.style.fontFamily === style.fontFamily &&
+    tpl.style.highlightColor?.toUpperCase() === style.highlightColor.toUpperCase() &&
+    tpl.style.displayMode === style.displayMode;
+
+  // Shared 60fps loop to animate all CapCut Templates & Animation preset cards simultaneously
+  useEffect(() => {
+    let rafId = 0;
+    const startMs = performance.now();
+
+    const renderPreviews = (now: number) => {
+      const loopTime = ((now - startMs) / 1000) % DEMO_LOOP_DURATION;
+
+      for (const tpl of CAPCUT_TEMPLATES) {
+        const canvas = templateCanvasRefs.current[tpl.id];
+        if (!canvas) continue;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const tplStyle: CaptionStyle = {
+          ...style,
+          ...tpl.style,
+          position: 'center',
+          showBackground: false,
+          fontSize: tpl.style.displayMode === 'word' ? 195 : 155,
+        };
+
+        renderCaptionsToCanvas(ctx, w, h, loopTime, DEMO_SEGMENT, tplStyle);
+      }
+
+      for (const preset of ANIMATION_PRESETS) {
+        const canvas = canvasRefs.current[preset.id];
+        if (!canvas) continue;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const previewStyle: CaptionStyle = {
+          ...style,
+          preset: preset.id as AnimationPreset,
+          position: 'center',
+          displayMode: 'sentence',
+          showBackground: false,
+          fontSize: 165,
+        };
+
+        renderCaptionsToCanvas(ctx, w, h, loopTime, DEMO_SEGMENT, previewStyle);
+      }
+
+      rafId = requestAnimationFrame(renderPreviews);
+    };
+
+    rafId = requestAnimationFrame(renderPreviews);
+    return () => cancelAnimationFrame(rafId);
+  }, [style]);
+
+  return (
+    <div className="space-y-5 overflow-y-auto h-full pr-1">
+      {/* CapCut-style Text Templates */}
+      <div>
+        <div className="flex items-center justify-between mb-2.5">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
+            <Sparkles className="h-3.5 w-3.5" />
+            CapCut Templates
+          </h3>
+          <span className="text-[11px] text-zinc-500">1-Click Styles</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {CAPCUT_TEMPLATES.map((tpl) => {
+            const active = isTemplateActive(tpl);
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => applyTemplate(tpl)}
+                className={`group relative flex flex-col overflow-hidden rounded-xl border text-left transition-all ${
+                  active
+                    ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/40'
+                    : 'border-zinc-800 bg-zinc-900/60 hover:border-zinc-600'
+                }`}
+              >
+                <div className="relative h-16 w-full bg-gradient-to-br from-zinc-900 via-zinc-950 to-zinc-900 overflow-hidden">
+                  <canvas
+                    ref={(el) => {
+                      templateCanvasRefs.current[tpl.id] = el;
+                    }}
+                    width={320}
+                    height={128}
+                    className="h-full w-full object-contain"
+                  />
+                  <span className="absolute top-1.5 left-1.5 rounded bg-zinc-900/90 border border-zinc-700/70 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-zinc-300">
+                    {tpl.tag}
+                  </span>
+                  {active && (
+                    <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-zinc-950 shadow">
+                      <Check className="h-2.5 w-2.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+                <div className="px-2.5 py-1.5 border-t border-zinc-800/80 bg-zinc-950/60">
+                  <div
+                    className={`text-[11px] font-semibold truncate ${
+                      active ? 'text-amber-300' : 'text-zinc-200'
+                    }`}
+                  >
+                    {tpl.name}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* CapCut-style Live Animation Preview Grid */}
+      <div className="pt-2 border-t border-zinc-800/80">
+        <div className="flex items-center justify-between mb-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            Text Animations
+          </h3>
+          <span className="text-[11px] text-zinc-500">Live Preview</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {ANIMATION_PRESETS.map((preset) => {
+            const active = style.preset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => update('preset', preset.id)}
+                title={preset.description}
+                className={`group relative flex flex-col overflow-hidden rounded-xl border text-left transition-all ${
+                  active
+                    ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/40'
+                    : 'border-zinc-800 bg-zinc-900/60 hover:border-zinc-600'
+                }`}
+              >
+                {/* Live Canvas Preview Stage */}
+                <div className="relative h-16 w-full bg-gradient-to-br from-zinc-900 via-zinc-950 to-zinc-900 overflow-hidden">
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-20"
+                    style={{
+                      backgroundImage:
+                        'radial-gradient(circle at 50% 35%, rgba(250,204,21,0.18), transparent 70%)',
+                    }}
+                  />
+                  <canvas
+                    ref={(el) => {
+                      canvasRefs.current[preset.id] = el;
+                    }}
+                    width={320}
+                    height={128}
+                    className="h-full w-full object-contain"
+                  />
+                  {active && (
+                    <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-zinc-950 shadow">
+                      <Check className="h-2.5 w-2.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+
+                {/* Preset Label */}
+                <div className="px-2.5 py-1.5 border-t border-zinc-800/80 bg-zinc-950/60">
+                  <div
+                    className={`text-[11px] font-semibold truncate ${
+                      active ? 'text-amber-300' : 'text-zinc-200'
+                    }`}
+                  >
+                    {preset.name}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Display Mode & Position */}
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+            Display Mode
+          </label>
+          <div className="grid grid-cols-2 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
+            {(['sentence', 'word'] as DisplayMode[]).map((mode) => (
+              <button
+                key={mode}
+                onClick={() => update('displayMode', mode)}
+                className={`rounded-md py-1.5 capitalize font-medium transition-colors ${
+                  style.displayMode === mode
+                    ? 'bg-zinc-800 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+            Position
+          </label>
+          <div className="grid grid-cols-3 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
+            {(['top', 'center', 'bottom'] as CaptionPosition[]).map((pos) => (
+              <button
+                key={pos}
+                onClick={() => update('position', pos)}
+                className={`rounded-md py-1.5 capitalize font-medium transition-colors ${
+                  style.position === pos
+                    ? 'bg-zinc-800 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {pos}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Typography */}
+      <div className="space-y-3 pt-2 border-t border-zinc-800/80">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          Typography
+        </h3>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Font Family</label>
+            <select
+              value={style.fontFamily}
+              onChange={(e) => update('fontFamily', e.target.value)}
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+            >
+              {FONT_OPTIONS.map((font) => (
+                <option key={font} value={font}>
+                  {font}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Weight</label>
+            <div className="grid grid-cols-2 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
+              {(['bold', 'regular'] as const).map((w) => (
+                <button
+                  key={w}
+                  onClick={() => update('fontWeight', w)}
+                  className={`rounded-md py-1 capitalize font-medium ${
+                    style.fontWeight === w
+                      ? 'bg-zinc-800 text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {w}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="flex justify-between text-xs text-zinc-400 mb-1">
+            <span>Font Size</span>
+            <span className="font-mono text-zinc-200">{style.fontSize}px</span>
+          </div>
+          <input
+            type="range"
+            min={28}
+            max={96}
+            step={2}
+            value={style.fontSize}
+            onChange={(e) => update('fontSize', Number(e.target.value))}
+            className="w-full accent-amber-500 cursor-pointer"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-xs text-zinc-400 mb-1">
+            <span>Animation Speed</span>
+            <span className="font-mono text-zinc-200">{style.animationSpeed}x</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { label: 'Slow (0.6x)', val: 0.6 },
+              { label: 'Normal (1x)', val: 1.0 },
+              { label: 'Fast (1.5x)', val: 1.5 },
+            ].map((sp) => (
+              <button
+                key={sp.val}
+                onClick={() => update('animationSpeed', sp.val)}
+                className={`rounded-lg border py-1.5 text-[11px] font-medium transition-colors ${
+                  style.animationSpeed === sp.val
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-200'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {sp.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Colors & Effects */}
+      <div className="space-y-3 pt-2 border-t border-zinc-800/80">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          Colors & Effects
+        </h3>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Text Color</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={style.textColor}
+                onChange={(e) => update('textColor', e.target.value)}
+                className="h-7 w-9 cursor-pointer rounded border border-zinc-700 bg-transparent"
+              />
+              <span className="font-mono text-xs text-zinc-300">
+                {style.textColor.toUpperCase()}
+              </span>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">
+              Highlight Color
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={style.highlightColor}
+                onChange={(e) => update('highlightColor', e.target.value)}
+                className="h-7 w-9 cursor-pointer rounded border border-zinc-700 bg-transparent"
+              />
+              <span className="font-mono text-xs text-zinc-300">
+                {style.highlightColor.toUpperCase()}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[11px] text-zinc-500 mr-1">Highlight:</span>
+          {COLOR_SWATCHES.map((hex) => (
+            <button
+              key={hex}
+              onClick={() => update('highlightColor', hex)}
+              style={{ backgroundColor: hex }}
+              className={`h-5 w-5 rounded-full border ${
+                style.highlightColor.toUpperCase() === hex
+                  ? 'border-white scale-110'
+                  : 'border-zinc-700'
+              }`}
+              title={hex}
+            />
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between pt-1">
+          <span className="text-xs text-zinc-300">Background Box</span>
+          <input
+            type="checkbox"
+            checked={style.showBackground}
+            onChange={(e) => update('showBackground', e.target.checked)}
+            className="h-4 w-4 accent-amber-500 cursor-pointer"
+          />
+        </div>
+
+        {style.showBackground && (
+          <div className="grid grid-cols-2 gap-3 pl-2 border-l-2 border-zinc-800">
+            <div>
+              <label className="block text-[11px] text-zinc-400 mb-1">
+                Bg Color
+              </label>
+              <input
+                type="color"
+                value={style.backgroundColor}
+                onChange={(e) => update('backgroundColor', e.target.value)}
+                className="h-6 w-8 cursor-pointer rounded border border-zinc-700 bg-transparent"
+              />
+            </div>
+            <div>
+              <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
+                <span>Opacity</span>
+                <span>{Math.round(style.backgroundOpacity * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={style.backgroundOpacity}
+                onChange={(e) =>
+                  update('backgroundOpacity', Number(e.target.value))
+                }
+                className="w-full accent-amber-500 cursor-pointer"
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-zinc-300">Drop Shadow & Outline</span>
+          <input
+            type="checkbox"
+            checked={style.showShadow}
+            onChange={(e) => update('showShadow', e.target.checked)}
+            className="h-4 w-4 accent-amber-500 cursor-pointer"
+          />
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,238 @@
+import React from 'react';
+import { Clock, Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
+import { CaptionSegment, GeminiModelOption } from '../types/caption';
+import { redistributeWordTimings } from '../utils/srt';
+
+interface CaptionEditorProps {
+  segments: CaptionSegment[];
+  selectedSegmentId: string | null;
+  currentTime: number;
+  isTranscribing: boolean;
+  transcribeStatus: string;
+  casing: 'uppercase' | 'title';
+  onChangeCasing: (casing: 'uppercase' | 'title') => void;
+  models: GeminiModelOption[];
+  selectedModel: string;
+  onSelectModel: (modelId: string) => void;
+  onRetranscribe: () => void;
+  onSelectSegment: (seg: CaptionSegment) => void;
+  onUpdateSegment: (updated: CaptionSegment) => void;
+  onDeleteSegment: (id: string) => void;
+  onAddSegment: () => void;
+  onSplitSegment: (seg: CaptionSegment) => void;
+}
+
+export const CaptionEditor: React.FC<CaptionEditorProps> = ({
+  segments,
+  selectedSegmentId,
+  currentTime,
+  isTranscribing,
+  transcribeStatus,
+  casing,
+  onChangeCasing,
+  models,
+  selectedModel,
+  onSelectModel,
+  onRetranscribe,
+  onSelectSegment,
+  onUpdateSegment,
+  onDeleteSegment,
+  onAddSegment,
+  onSplitSegment,
+}) => {
+  const handleTextChange = (seg: CaptionSegment, newText: string) => {
+    onUpdateSegment({
+      ...seg,
+      tanglishText: newText,
+      words: redistributeWordTimings(newText, seg.startTime, seg.endTime),
+    });
+  };
+
+  const handleTimeChange = (
+    seg: CaptionSegment,
+    field: 'startTime' | 'endTime',
+    value: number
+  ) => {
+    if (!Number.isFinite(value) || value < 0) return;
+    const nextStart = field === 'startTime' ? value : seg.startTime;
+    const nextEnd = field === 'endTime' ? value : seg.endTime;
+    const clampedEnd = Math.max(nextStart + 0.2, nextEnd);
+    onUpdateSegment({
+      ...seg,
+      startTime: Number(nextStart.toFixed(2)),
+      endTime: Number(clampedEnd.toFixed(2)),
+      words: redistributeWordTimings(seg.tanglishText, nextStart, clampedEnd),
+    });
+  };
+
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Header / Re-transcribe */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-100">
+            Tanglish Captions
+          </h2>
+          <p className="text-[11px] text-zinc-400">
+            Edit text or timing; word highlights auto-sync
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            value={selectedModel}
+            onChange={(e) => onSelectModel(e.target.value)}
+            disabled={isTranscribing}
+            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none max-w-[155px]"
+            title="Choose Gemini model"
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={casing}
+            onChange={(e) =>
+              onChangeCasing(e.target.value as 'uppercase' | 'title')
+            }
+            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+            title="Transcription casing"
+          >
+            <option value="uppercase">UPPERCASE</option>
+            <option value="title">Title Case</option>
+          </select>
+
+          <button
+            onClick={onRetranscribe}
+            disabled={isTranscribing}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 px-2.5 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {isTranscribing ? 'Analyzing...' : 'Transcribe'}
+          </button>
+
+          <button
+            onClick={onAddSegment}
+            className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:bg-zinc-700 transition-colors"
+            title="Add caption at current time"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add
+          </button>
+        </div>
+      </div>
+
+      {isTranscribing && (
+        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
+          <span>{transcribeStatus || 'Transcribing Tamil audio...'}</span>
+        </div>
+      )}
+
+      {/* Segments list */}
+      <div className="mt-3 flex-1 overflow-y-auto space-y-2.5 pr-1">
+        {segments.length === 0 && !isTranscribing && (
+          <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-400">
+            No captions yet. Click <strong>Transcribe</strong> to analyze Tamil audio
+            with Gemini, or click <strong>Add</strong> to create captions manually.
+          </div>
+        )}
+
+        {segments.map((seg, index) => {
+          const isActive =
+            currentTime >= seg.startTime && currentTime <= seg.endTime;
+          const isSelected = seg.id === selectedSegmentId;
+
+          return (
+            <div
+              key={seg.id}
+              onClick={() => onSelectSegment(seg)}
+              className={`rounded-xl border p-3 transition-colors cursor-pointer ${
+                isActive
+                  ? 'border-amber-500/70 bg-amber-500/10'
+                  : isSelected
+                    ? 'border-zinc-600 bg-zinc-900'
+                    : 'border-zinc-800/90 bg-zinc-900/50 hover:border-zinc-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="font-mono text-[11px] font-semibold text-zinc-400">
+                  #{index + 1}
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 text-[11px] text-zinc-400">
+                    <Clock className="h-3 w-3" />
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0}
+                      value={seg.startTime}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) =>
+                        handleTimeChange(seg, 'startTime', Number(e.target.value))
+                      }
+                      className="w-16 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+                    />
+                    <span>→</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0}
+                      value={seg.endTime}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) =>
+                        handleTimeChange(seg, 'endTime', Number(e.target.value))
+                      }
+                      className="w-16 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSplitSegment(seg);
+                    }}
+                    className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                    title="Split segment in two"
+                  >
+                    <Scissors className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteSegment(seg.id);
+                    }}
+                    className="rounded p-1 text-zinc-400 hover:bg-red-950/60 hover:text-red-400"
+                    title="Delete segment"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                rows={2}
+                value={seg.tanglishText}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => handleTextChange(seg, e.target.value)}
+                placeholder="Enter Tanglish caption..."
+                className="w-full resize-none rounded-lg border border-zinc-700/80 bg-zinc-950 px-2.5 py-1.5 text-sm font-medium text-white placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+              />
+
+              {seg.tamilText && (
+                <p className="mt-1.5 text-[11px] text-zinc-400 truncate">
+                  <span className="text-zinc-500">Tamil:</span> {seg.tamilText}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
