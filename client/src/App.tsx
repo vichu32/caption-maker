@@ -426,6 +426,7 @@ export function App() {
               segments={segments}
               selectedSegmentId={selectedSegmentId}
               onSelectSegment={(seg) => setSelectedSegmentId(seg.id)}
+              onUpdateSegment={handleUpdateSegment}
               onSeek={(t) => setSeekRequest(t)}
             />
           </div>
