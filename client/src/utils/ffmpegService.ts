@@ -140,9 +140,170 @@ function computeOutputDimensions(
   return { outWidth: w, outHeight: h };
 }
 
+interface UniqueOverlayResult {
+  uniqueFiles: { name: string; bytes: Uint8Array }[];
+  concatText: string;
+}
+
 /**
- * Burns animated Tanglish captions into the original video (4K 50fps 50Mbps by default)
- * while preserving the original Tamil audio stream untouched (-c:a copy).
+ * Generates only unique PNG frames + an ffconcat timeline so neither the server
+ * nor FFmpeg.wasm wastes time writing/encoding duplicate frames.
+ */
+async function buildUniqueOverlayConcat(
+  segments: CaptionSegment[],
+  style: CaptionStyle,
+  ovWidth: number,
+  ovHeight: number,
+  duration: number,
+  overlayFps: number,
+  onProgress: (progress: ExportProgress) => void
+): Promise<UniqueOverlayResult> {
+  const canvas = document.createElement('canvas');
+  canvas.width = ovWidth;
+  canvas.height = ovHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Could not create 2D canvas context for caption rendering.');
+  }
+
+  ctx.clearRect(0, 0, ovWidth, ovHeight);
+  const blankFrameBytes = await canvasToPngBytes(canvas);
+
+  const uniqueFiles: { name: string; bytes: Uint8Array }[] = [
+    { name: 'u_blank.png', bytes: blankFrameBytes },
+  ];
+
+  const frameEntries: { name: string; duration: number }[] = [];
+  const totalSteps = Math.max(1, Math.ceil(duration * overlayFps));
+  const stepDur = 1 / overlayFps;
+
+  let lastCacheKey = '';
+  let lastFileName = '';
+  let uniqueCounter = 0;
+
+  for (let i = 0; i < totalSteps; i++) {
+    const t = i * stepDur;
+    const dur = i === totalSteps - 1 ? Math.max(0.04, duration - t) : stepDur;
+    const activeSeg = segments.find((s) => t >= s.startTime && t <= s.endTime);
+
+    let fileName = 'u_blank.png';
+
+    if (!activeSeg) {
+      lastCacheKey = 'blank';
+      lastFileName = 'u_blank.png';
+    } else {
+      const activeWordIdx = activeSeg.words.findIndex(
+        (w) => t >= w.startTime && t <= w.endTime
+      );
+      const segDur = Math.max(0.1, activeSeg.endTime - activeSeg.startTime);
+      const elapsed = t - activeSeg.startTime;
+      const remaining = activeSeg.endTime - t;
+      const inDur = Math.min(segDur * 0.45, 0.28 / style.animationSpeed);
+      const outDur = Math.min(segDur * 0.3, 0.2 / style.animationSpeed);
+      const inSettled = elapsed >= inDur;
+      const outSettled = remaining >= outDur;
+      const cacheKey =
+        inSettled && outSettled
+          ? `${activeSeg.id}:${activeWordIdx}:settled`
+          : `${activeSeg.id}:${activeWordIdx}:${i}`;
+
+      if (cacheKey === lastCacheKey && lastFileName) {
+        fileName = lastFileName;
+      } else {
+        ctx.clearRect(0, 0, ovWidth, ovHeight);
+        renderCaptionsToCanvas(ctx, ovWidth, ovHeight, t, segments, style);
+        const pngBytes = await canvasToPngBytes(canvas);
+        fileName = `u_${uniqueCounter++}.png`;
+        uniqueFiles.push({ name: fileName, bytes: pngBytes });
+        lastCacheKey = cacheKey;
+        lastFileName = fileName;
+      }
+    }
+
+    const prev = frameEntries[frameEntries.length - 1];
+    if (prev && prev.name === fileName) {
+      prev.duration += dur;
+    } else {
+      frameEntries.push({ name: fileName, duration: dur });
+    }
+
+    if (i % 10 === 0 || i === totalSteps - 1) {
+      const pct = 5 + Math.round(((i + 1) / totalSteps) * 30);
+      onProgress({
+        stage: 'rendering-frames',
+        percent: pct,
+        message: `Preparing caption keyframes (${uniqueFiles.length} unique)...`,
+      });
+    }
+  }
+
+  const lines = ['ffconcat version 1.0'];
+  for (const entry of frameEntries) {
+    lines.push(`file ${entry.name}`);
+    lines.push(`duration ${entry.duration.toFixed(4)}`);
+  }
+  if (frameEntries.length > 0) {
+    lines.push(`file ${frameEntries[frameEntries.length - 1].name}`);
+  }
+
+  return { uniqueFiles, concatText: lines.join('\n') };
+}
+
+function postExportToServer(
+  form: FormData,
+  onProgress: (progress: ExportProgress) => void
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/export');
+    xhr.responseType = 'blob';
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) {
+        const upPct = Math.round((ev.loaded / ev.total) * 100);
+        onProgress({
+          stage: 'encoding-video',
+          percent: 38 + Math.round(upPct * 0.22),
+          message: `Uploading to fast 4K encoder (${upPct}%)...`,
+        });
+      }
+    };
+
+    xhr.upload.onload = () => {
+      onProgress({
+        stage: 'encoding-video',
+        percent: 65,
+        message: 'Server encoding 4K 50fps MP4 (multi-core)...',
+      });
+    };
+
+    xhr.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const dlPct = Math.round((ev.loaded / ev.total) * 100);
+        onProgress({
+          stage: 'encoding-video',
+          percent: 82 + Math.round(dlPct * 0.16),
+          message: `Downloading 4K MP4 (${dlPct}%)...`,
+        });
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+        resolve(xhr.response as Blob);
+      } else {
+        reject(new Error(`Server export failed (${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during server export.'));
+    xhr.send(form);
+  });
+}
+
+/**
+ * Burns animated Tanglish captions into the original video.
+ * Uses native multi-threaded server FFmpeg for CapCut-like speed, with FFmpeg.wasm fallback.
  */
 export async function exportCaptionedVideo(
   videoFile: File,
@@ -154,16 +315,6 @@ export async function exportCaptionedVideo(
   onProgress: (progress: ExportProgress) => void,
   options: ExportOptions = DEFAULT_EXPORT_OPTIONS
 ): Promise<Blob> {
-  onProgress({
-    stage: 'loading-ffmpeg',
-    percent: 2,
-    message: 'Initializing FFmpeg.wasm...',
-  });
-
-  const ffmpeg = await getFFmpeg((msg) =>
-    onProgress({ stage: 'loading-ffmpeg', percent: 5, message: msg })
-  );
-
   const { outWidth, outHeight } = computeOutputDimensions(
     width,
     height,
@@ -171,165 +322,148 @@ export async function exportCaptionedVideo(
   );
 
   const fps = options.fps;
-  const overlayFps = options.target4K ? 15 : 20; // Smooth text animation with far fewer PNGs on mobile
-  const overlayScale = options.target4K ? 0.5 : 0.75; // Lower-res PNGs = much faster encoding, upscaled cleanly
+  const overlayFps = options.target4K ? 20 : 24;
+  const overlayScale = options.target4K ? 0.5 : 0.75;
   const ovWidth = Math.max(2, Math.round((outWidth * overlayScale) / 2) * 2);
   const ovHeight = Math.max(2, Math.round((outHeight * overlayScale) / 2) * 2);
 
-  const bitrate = `${options.bitrateMbps}M`;
-  const bufsize = `${options.bitrateMbps * 2}M`;
-  const totalFrames = Math.max(1, Math.ceil(duration * overlayFps));
+  onProgress({
+    stage: 'rendering-frames',
+    percent: 3,
+    message: 'Generating caption keyframes...',
+  });
 
-  const canvas = document.createElement('canvas');
-  canvas.width = ovWidth;
-  canvas.height = ovHeight;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not create 2D canvas context for caption rendering.');
+  const { uniqueFiles, concatText } = await buildUniqueOverlayConcat(
+    segments,
+    style,
+    ovWidth,
+    ovHeight,
+    duration,
+    overlayFps,
+    onProgress
+  );
+
+  // 1. Try fast multi-threaded native FFmpeg on the backend first
+  try {
+    const form = new FormData();
+    const ext = videoFile.name.split('.').pop()?.toLowerCase() || 'mp4';
+    form.append('video', videoFile, `source.${ext}`);
+    form.append('concat', concatText);
+    form.append('outWidth', String(outWidth));
+    form.append('outHeight', String(outHeight));
+    form.append('fps', String(fps));
+    form.append('bitrateMbps', String(options.bitrateMbps));
+    form.append('target4K', String(options.target4K));
+    for (const uf of uniqueFiles) {
+      const copy = new Uint8Array(uf.bytes);
+      form.append(
+        'frames',
+        new Blob([copy], { type: 'image/png' }),
+        uf.name
+      );
+    }
+
+    const blob = await postExportToServer(form, onProgress);
+    onProgress({
+      stage: 'done',
+      percent: 100,
+      message: 'Export complete!',
+    });
+    return blob;
+  } catch (serverErr) {
+    console.warn('Server export unavailable, falling back to FFmpeg.wasm:', serverErr);
   }
 
-  // Pre-render a reusable blank transparent frame for gaps between captions
-  ctx.clearRect(0, 0, ovWidth, ovHeight);
-  const blankFrameBytes = await canvasToPngBytes(canvas);
+  // 2. Fallback: local FFmpeg.wasm using the same deduplicated ffconcat frames
+  onProgress({
+    stage: 'loading-ffmpeg',
+    percent: 40,
+    message: 'Using local FFmpeg.wasm fallback...',
+  });
 
+  const ffmpeg = await getFFmpeg((msg) =>
+    onProgress({ stage: 'loading-ffmpeg', percent: 42, message: msg })
+  );
+
+  const bitrate = `${options.bitrateMbps}M`;
+  const bufsize = `${options.bitrateMbps * 2}M`;
   const ext = videoFile.name.split('.').pop()?.toLowerCase() || 'mp4';
   const inputName = `export_in.${ext}`;
   const outputName = 'export_out.mp4';
-  const writtenFrames: string[] = [];
 
   await ffmpeg.writeFile(inputName, await fetchFile(videoFile));
+  await ffmpeg.writeFile('overlay.ffconcat', new TextEncoder().encode(concatText));
+  for (const uf of uniqueFiles) {
+    await ffmpeg.writeFile(uf.name, new Uint8Array(uf.bytes));
+  }
 
-  // Cache identical consecutive caption frames to skip redundant PNG encoding
-  let lastCacheKey = '';
-  let lastPngBytes: Uint8Array | null = null;
-
-  try {
-    for (let i = 0; i < totalFrames; i++) {
-      const t = i / overlayFps;
-      const activeSeg = segments.find(
-        (s) => t >= s.startTime && t <= s.endTime
-      );
-      const frameName = `cap_${String(i).padStart(5, '0')}.png`;
-
-      if (!activeSeg) {
-        await ffmpeg.writeFile(frameName, new Uint8Array(blankFrameBytes));
-        lastCacheKey = '';
-        lastPngBytes = null;
-      } else {
-        const activeWordIdx = activeSeg.words.findIndex(
-          (w) => t >= w.startTime && t <= w.endTime
-        );
-        const segDur = Math.max(0.1, activeSeg.endTime - activeSeg.startTime);
-        const elapsed = t - activeSeg.startTime;
-        const remaining = activeSeg.endTime - t;
-        const inDur = Math.min(segDur * 0.45, 0.28 / style.animationSpeed);
-        const outDur = Math.min(segDur * 0.3, 0.2 / style.animationSpeed);
-        const inSettled = elapsed >= inDur;
-        const outSettled = remaining >= outDur;
-        const cacheKey =
-          inSettled && outSettled
-            ? `${activeSeg.id}:${activeWordIdx}:settled`
-            : `${activeSeg.id}:${activeWordIdx}:${i}`;
-
-        if (cacheKey === lastCacheKey && lastPngBytes) {
-          await ffmpeg.writeFile(frameName, new Uint8Array(lastPngBytes));
-        } else {
-          ctx.clearRect(0, 0, ovWidth, ovHeight);
-          renderCaptionsToCanvas(ctx, ovWidth, ovHeight, t, segments, style);
-          const pngBytes = await canvasToPngBytes(canvas);
-          lastCacheKey = cacheKey;
-          lastPngBytes = pngBytes;
-          await ffmpeg.writeFile(frameName, new Uint8Array(pngBytes));
-        }
-      }
-      writtenFrames.push(frameName);
-
-      if (i % 6 === 0 || i === totalFrames - 1) {
-        const pct = 10 + Math.round(((i + 1) / totalFrames) * 45);
-        onProgress({
-          stage: 'rendering-frames',
-          percent: pct,
-          message: `Rendering animated caption frames (${i + 1}/${totalFrames})...`,
-        });
-      }
-    }
-
-    // 2. Composite overlay onto 4K 50fps video & copy original Tamil audio
+  const progressHandler = ({ progress }: { progress: number }) => {
+    const clamped = Math.max(0, Math.min(1, progress));
     onProgress({
       stage: 'encoding-video',
-      percent: 58,
-      message: 'Compositing 4K 50fps video & preserving original Tamil audio...',
+      percent: 45 + Math.round(clamped * 53),
+      message: `Encoding MP4 (${Math.round(clamped * 100)}%)...`,
     });
+  };
 
-    const progressHandler = ({ progress }: { progress: number }) => {
-      const clamped = Math.max(0, Math.min(1, progress));
-      onProgress({
-        stage: 'encoding-video',
-        percent: 58 + Math.round(clamped * 40),
-        message: `Encoding 4K 50fps MP4 (${Math.round(clamped * 100)}%)...`,
-      });
-    };
+  ffmpeg.on('progress', progressHandler);
 
-    ffmpeg.on('progress', progressHandler);
+  try {
+    const filterComplex = options.target4K
+      ? `[0:v]scale=${outWidth}:${outHeight}:flags=lanczos,fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=lanczos[ov];[base][ov]overlay=0:0:shortest=1[v]`
+      : `[0:v]fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=bilinear[ov];[base][ov]overlay=0:0:shortest=1[v]`;
 
-    try {
-      const filterComplex = options.target4K
-        ? `[0:v]scale=${outWidth}:${outHeight}:flags=lanczos,fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=lanczos[ov];[base][ov]overlay=0:0:shortest=1[v]`
-        : `[0:v]fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=bilinear[ov];[base][ov]overlay=0:0:shortest=1[v]`;
+    const commonArgs = [
+      '-i',
+      inputName,
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      'overlay.ffconcat',
+      '-filter_complex',
+      filterComplex,
+      '-map',
+      '[v]',
+      '-map',
+      '0:a?',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-b:v',
+      bitrate,
+      '-maxrate',
+      bitrate,
+      '-bufsize',
+      bufsize,
+      '-r',
+      String(fps),
+      '-pix_fmt',
+      'yuv420p',
+    ];
 
-      const commonArgs = [
-        '-i',
-        inputName,
-        '-framerate',
-        String(overlayFps),
-        '-i',
-        'cap_%05d.png',
-        '-filter_complex',
-        filterComplex,
-        '-map',
-        '[v]',
-        '-map',
-        '0:a?',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-b:v',
-        bitrate,
-        '-maxrate',
-        bitrate,
-        '-bufsize',
-        bufsize,
-        '-r',
-        String(fps),
-        '-pix_fmt',
-        'yuv420p',
-      ];
+    const copyExit = await ffmpeg.exec([
+      ...commonArgs,
+      '-c:a',
+      'copy',
+      '-movflags',
+      '+faststart',
+      outputName,
+    ]);
 
-      const copyExit = await ffmpeg.exec([
+    if (copyExit !== 0) {
+      await ffmpeg.exec([
         ...commonArgs,
         '-c:a',
-        'copy',
+        'aac',
+        '-b:a',
+        '192k',
         '-movflags',
         '+faststart',
         outputName,
       ]);
-
-      // Fallback only if container audio codec (e.g. WebM Opus) cannot be stream-copied into MP4
-      if (copyExit !== 0) {
-        await ffmpeg.exec([
-          ...commonArgs,
-          '-c:a',
-          'aac',
-          '-b:a',
-          '192k',
-          '-movflags',
-          '+faststart',
-          outputName,
-        ]);
-      }
-    } finally {
-      ffmpeg.off('progress', progressHandler);
     }
 
     const outData = await ffmpeg.readFile(outputName);
@@ -344,10 +478,12 @@ export async function exportCaptionedVideo(
 
     return new Blob([outBytes], { type: 'video/mp4' });
   } finally {
+    ffmpeg.off('progress', progressHandler);
     await ffmpeg.deleteFile(inputName).catch(() => {});
+    await ffmpeg.deleteFile('overlay.ffconcat').catch(() => {});
     await ffmpeg.deleteFile(outputName).catch(() => {});
-    for (const f of writtenFrames) {
-      await ffmpeg.deleteFile(f).catch(() => {});
+    for (const uf of uniqueFiles) {
+      await ffmpeg.deleteFile(uf.name).catch(() => {});
     }
   }
 }

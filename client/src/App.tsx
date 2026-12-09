@@ -74,9 +74,7 @@ export function App() {
 
   const [exportOpen, setExportOpen] = useState(false);
   const [exportedUrl, setExportedUrl] = useState<string | null>(null);
-  const [exportMode, setExportMode] = useState<'fast' | '4k'>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 'fast' : '4k'
-  );
+  const [exportMode, setExportMode] = useState<'fast' | '4k'>('4k');
   const [exportProgress, setExportProgress] = useState<ExportProgress>({
     stage: 'idle',
     percent: 0,

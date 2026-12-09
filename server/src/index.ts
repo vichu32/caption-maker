@@ -4,8 +4,11 @@ import dotenv from 'dotenv';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
+import ffmpegStatic from 'ffmpeg-static';
 
 dotenv.config();
 
@@ -51,6 +54,43 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB audio limit
 });
+
+const exportUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _file, cb) => {
+      const dir =
+        (req as express.Request & { exportTmpDir?: string }).exportTmpDir ||
+        fs.mkdtempSync(path.join(os.tmpdir(), 'tanglish-export-'));
+      (req as express.Request & { exportTmpDir?: string }).exportTmpDir = dir;
+      cb(null, dir);
+    },
+    filename: (_req, file, cb) => {
+      cb(null, path.basename(file.originalname));
+    },
+  }),
+  limits: { fileSize: 500 * 1024 * 1024, files: 1000 }, // 500 MB max video
+});
+
+function runNativeFfmpeg(args: string[]): Promise<number> {
+  const bin = ffmpegStatic as unknown as string;
+  if (!bin) {
+    return Promise.reject(new Error('ffmpeg-static binary not found on server.'));
+  }
+  return new Promise((resolve, reject) => {
+    const proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stderr = '';
+    proc.stderr.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code !== 0) {
+        console.error('[ffmpeg stderr]', stderr.slice(-1500));
+      }
+      resolve(code ?? 1);
+    });
+  });
+}
 
 interface WordTiming {
   text: string;
@@ -292,6 +332,137 @@ STRICT RULES:
     res.status(500).json({ error: message });
   }
 });
+
+app.post(
+  '/api/export',
+  exportUpload.fields([
+    { name: 'video', maxCount: 1 },
+    { name: 'frames', maxCount: 950 },
+  ]),
+  async (req, res) => {
+    const tmpDir = (req as express.Request & { exportTmpDir?: string })
+      .exportTmpDir;
+    const cleanup = () => {
+      if (tmpDir && fs.existsSync(tmpDir)) {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    };
+
+    try {
+      const files = req.files as
+        | Record<string, Express.Multer.File[]>
+        | undefined;
+      const videoFile = files?.video?.[0];
+      if (!videoFile || !tmpDir) {
+        cleanup();
+        res.status(400).json({ error: 'Missing video file for export.' });
+        return;
+      }
+
+      const concatText = String(req.body?.concat ?? '');
+      if (!concatText) {
+        cleanup();
+        res.status(400).json({ error: 'Missing overlay.ffconcat timeline.' });
+        return;
+      }
+
+      const outWidth = Math.max(2, Number(req.body?.outWidth) || 2160);
+      const outHeight = Math.max(2, Number(req.body?.outHeight) || 3840);
+      const fps = Math.max(15, Math.min(60, Number(req.body?.fps) || 50));
+      const bitrateMbps = Math.max(
+        5,
+        Math.min(80, Number(req.body?.bitrateMbps) || 50)
+      );
+      const target4K = String(req.body?.target4K) !== 'false';
+
+      const concatPath = path.join(tmpDir, 'overlay.ffconcat');
+      fs.writeFileSync(concatPath, concatText, 'utf8');
+
+      const outputPath = path.join(tmpDir, 'output.mp4');
+      const bitrate = `${bitrateMbps}M`;
+      const bufsize = `${bitrateMbps * 2}M`;
+
+      const filterComplex = target4K
+        ? `[0:v]scale=${outWidth}:${outHeight}:flags=lanczos,fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=lanczos[ov];[base][ov]overlay=0:0:shortest=1[v]`
+        : `[0:v]fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=bilinear[ov];[base][ov]overlay=0:0:shortest=1[v]`;
+
+      const baseArgs = [
+        '-y',
+        '-threads',
+        '0',
+        '-i',
+        videoFile.path,
+        '-f',
+        'concat',
+        '-safe',
+        '0',
+        '-i',
+        concatPath,
+        '-filter_complex',
+        filterComplex,
+        '-map',
+        '[v]',
+        '-map',
+        '0:a?',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-b:v',
+        bitrate,
+        '-maxrate',
+        bitrate,
+        '-bufsize',
+        bufsize,
+        '-r',
+        String(fps),
+        '-pix_fmt',
+        'yuv420p',
+      ];
+
+      let exitCode = await runNativeFfmpeg([
+        ...baseArgs,
+        '-c:a',
+        'copy',
+        '-movflags',
+        '+faststart',
+        outputPath,
+      ]);
+
+      if (exitCode !== 0) {
+        exitCode = await runNativeFfmpeg([
+          ...baseArgs,
+          '-c:a',
+          'aac',
+          '-b:a',
+          '192k',
+          '-movflags',
+          '+faststart',
+          outputPath,
+        ]);
+      }
+
+      if (exitCode !== 0 || !fs.existsSync(outputPath)) {
+        cleanup();
+        res.status(500).json({ error: 'Native FFmpeg export failed.' });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.sendFile(outputPath, (err) => {
+        cleanup();
+        if (err) {
+          console.error('[/api/export sendFile error]', err);
+        }
+      });
+    } catch (err) {
+      cleanup();
+      const message = err instanceof Error ? err.message : 'Export failed.';
+      console.error('[/api/export error]', err);
+      res.status(500).json({ error: message });
+    }
+  }
+);
 
 // Serve built React frontend in production if client/dist exists
 const clientDistPath = path.resolve(__dirname, '../../client/dist');
