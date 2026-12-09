@@ -103,6 +103,12 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   bitrateMbps: 50,
 };
 
+export const FAST_EXPORT_OPTIONS: ExportOptions = {
+  target4K: false,
+  fps: 30,
+  bitrateMbps: 20,
+};
+
 function computeOutputDimensions(
   srcWidth: number,
   srcHeight: number,
@@ -164,9 +170,9 @@ export async function exportCaptionedVideo(
     options.target4K
   );
 
-  const fps = options.fps; // Output video framerate (50 fps)
-  const overlayFps = Math.min(fps, 25); // 25 fps overlay cuts PNG encoding in half while keeping 50 fps video
-  const overlayScale = options.target4K ? 0.5 : 1; // 1080p overlay PNGs = 4x fewer pixels on mobile, scaled cleanly to 4K
+  const fps = options.fps;
+  const overlayFps = options.target4K ? 15 : 20; // Smooth text animation with far fewer PNGs on mobile
+  const overlayScale = options.target4K ? 0.5 : 0.75; // Lower-res PNGs = much faster encoding, upscaled cleanly
   const ovWidth = Math.max(2, Math.round((outWidth * overlayScale) / 2) * 2);
   const ovHeight = Math.max(2, Math.round((outHeight * overlayScale) / 2) * 2);
 
@@ -193,23 +199,48 @@ export async function exportCaptionedVideo(
 
   await ffmpeg.writeFile(inputName, await fetchFile(videoFile));
 
+  // Cache identical consecutive caption frames to skip redundant PNG encoding
+  let lastCacheKey = '';
+  let lastPngBytes: Uint8Array | null = null;
+
   try {
-    // 1. Render animated caption overlay frames at 1080p 25fps (8x faster on mobile, upscaled cleanly to 4K 50fps)
     for (let i = 0; i < totalFrames; i++) {
       const t = i / overlayFps;
-      const hasActive = segments.some(
+      const activeSeg = segments.find(
         (s) => t >= s.startTime && t <= s.endTime
       );
       const frameName = `cap_${String(i).padStart(5, '0')}.png`;
 
-      if (!hasActive) {
-        // Clone the buffer because ffmpeg.writeFile transfers ownership to the Worker
+      if (!activeSeg) {
         await ffmpeg.writeFile(frameName, new Uint8Array(blankFrameBytes));
+        lastCacheKey = '';
+        lastPngBytes = null;
       } else {
-        ctx.clearRect(0, 0, ovWidth, ovHeight);
-        renderCaptionsToCanvas(ctx, ovWidth, ovHeight, t, segments, style);
-        const pngBytes = await canvasToPngBytes(canvas);
-        await ffmpeg.writeFile(frameName, pngBytes);
+        const activeWordIdx = activeSeg.words.findIndex(
+          (w) => t >= w.startTime && t <= w.endTime
+        );
+        const segDur = Math.max(0.1, activeSeg.endTime - activeSeg.startTime);
+        const elapsed = t - activeSeg.startTime;
+        const remaining = activeSeg.endTime - t;
+        const inDur = Math.min(segDur * 0.45, 0.28 / style.animationSpeed);
+        const outDur = Math.min(segDur * 0.3, 0.2 / style.animationSpeed);
+        const inSettled = elapsed >= inDur;
+        const outSettled = remaining >= outDur;
+        const cacheKey =
+          inSettled && outSettled
+            ? `${activeSeg.id}:${activeWordIdx}:settled`
+            : `${activeSeg.id}:${activeWordIdx}:${i}`;
+
+        if (cacheKey === lastCacheKey && lastPngBytes) {
+          await ffmpeg.writeFile(frameName, new Uint8Array(lastPngBytes));
+        } else {
+          ctx.clearRect(0, 0, ovWidth, ovHeight);
+          renderCaptionsToCanvas(ctx, ovWidth, ovHeight, t, segments, style);
+          const pngBytes = await canvasToPngBytes(canvas);
+          lastCacheKey = cacheKey;
+          lastPngBytes = pngBytes;
+          await ffmpeg.writeFile(frameName, new Uint8Array(pngBytes));
+        }
       }
       writtenFrames.push(frameName);
 
@@ -244,7 +275,7 @@ export async function exportCaptionedVideo(
     try {
       const filterComplex = options.target4K
         ? `[0:v]scale=${outWidth}:${outHeight}:flags=lanczos,fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=lanczos[ov];[base][ov]overlay=0:0:shortest=1[v]`
-        : `[0:v]fps=${fps}[base];[base][1:v]overlay=0:0:shortest=1[v]`;
+        : `[0:v]fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=bilinear[ov];[base][ov]overlay=0:0:shortest=1[v]`;
 
       const commonArgs = [
         '-i',

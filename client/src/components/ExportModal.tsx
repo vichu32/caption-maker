@@ -7,6 +7,8 @@ interface ExportModalProps {
   video: VideoMetadata;
   progress: ExportProgress;
   exportedUrl: string | null;
+  exportMode: 'fast' | '4k';
+  onChangeExportMode: (mode: 'fast' | '4k') => void;
   onClose: () => void;
   onStartExport: () => void;
   onDownloadSrt: () => void;
@@ -17,6 +19,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   video,
   progress,
   exportedUrl,
+  exportMode,
+  onChangeExportMode,
   onClose,
   onStartExport,
   onDownloadSrt,
@@ -42,6 +46,41 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </button>
         </div>
 
+        {/* Export Quality Selector */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => onChangeExportMode('fast')}
+            className={`rounded-xl border p-2.5 text-left transition-all ${
+              exportMode === 'fast'
+                ? 'border-amber-500 bg-amber-500/15 text-amber-100'
+                : 'border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700'
+            }`}
+          >
+            <div className="text-xs font-semibold">Fast Clear (Mobile)</div>
+            <div className="text-[11px] opacity-80 mt-0.5">
+              Original res • 30fps • 20Mbps
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => onChangeExportMode('4k')}
+            className={`rounded-xl border p-2.5 text-left transition-all ${
+              exportMode === '4k'
+                ? 'border-amber-500 bg-amber-500/15 text-amber-100'
+                : 'border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700'
+            }`}
+          >
+            <div className="text-xs font-semibold">4K Ultra HD</div>
+            <div className="text-[11px] opacity-80 mt-0.5">
+              4K UHD • 50fps • 50Mbps
+            </div>
+          </button>
+        </div>
+
         <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5 space-y-2 text-xs">
           <div className="flex justify-between text-zinc-300">
             <span className="text-zinc-500">Output Format</span>
@@ -50,12 +89,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="flex justify-between text-zinc-300">
             <span className="text-zinc-500">Resolution</span>
             <span className="font-mono text-amber-300">
-              {video.width >= video.height ? '3840×2160' : '2160×3840'} (4K UHD)
+              {exportMode === '4k'
+                ? `${video.width >= video.height ? '3840×2160' : '2160×3840'} (4K UHD)`
+                : `${video.width}×${video.height} (Original)`}
             </span>
           </div>
           <div className="flex justify-between text-zinc-300">
             <span className="text-zinc-500">Frame Rate & Bitrate</span>
-            <span className="font-mono text-amber-300">50 fps • 50 Mbps</span>
+            <span className="font-mono text-amber-300">
+              {exportMode === '4k' ? '50 fps • 50 Mbps' : '30 fps • 20 Mbps'}
+            </span>
           </div>
           <div className="flex justify-between text-emerald-300">
             <span className="text-zinc-500">Tamil Voiceover</span>

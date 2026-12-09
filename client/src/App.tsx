@@ -18,6 +18,8 @@ import {
   VideoMetadata,
 } from './types/caption';
 import {
+  DEFAULT_EXPORT_OPTIONS,
+  FAST_EXPORT_OPTIONS,
   exportCaptionedVideo,
   extractAudioForTranscription,
 } from './utils/ffmpegService';
@@ -72,6 +74,9 @@ export function App() {
 
   const [exportOpen, setExportOpen] = useState(false);
   const [exportedUrl, setExportedUrl] = useState<string | null>(null);
+  const [exportMode, setExportMode] = useState<'fast' | '4k'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'fast' : '4k'
+  );
   const [exportProgress, setExportProgress] = useState<ExportProgress>({
     stage: 'idle',
     percent: 0,
@@ -289,6 +294,8 @@ export function App() {
     }
 
     try {
+      const opts =
+        exportMode === '4k' ? DEFAULT_EXPORT_OPTIONS : FAST_EXPORT_OPTIONS;
       const mp4Blob = await exportCaptionedVideo(
         video.file,
         segments,
@@ -296,7 +303,8 @@ export function App() {
         video.width,
         video.height,
         video.duration,
-        (prog) => setExportProgress(prog)
+        (prog) => setExportProgress(prog),
+        opts
       );
       const url = URL.createObjectURL(mp4Blob);
       setExportedUrl(url);
@@ -497,6 +505,8 @@ export function App() {
           video={video}
           progress={exportProgress}
           exportedUrl={exportedUrl}
+          exportMode={exportMode}
+          onChangeExportMode={setExportMode}
           onClose={() => setExportOpen(false)}
           onStartExport={handleStartExport}
           onDownloadSrt={handleDownloadSrt}
