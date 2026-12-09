@@ -164,21 +164,26 @@ export async function exportCaptionedVideo(
     options.target4K
   );
 
-  const fps = options.fps;
+  const fps = options.fps; // Output video framerate (50 fps)
+  const overlayFps = Math.min(fps, 25); // 25 fps overlay cuts PNG encoding in half while keeping 50 fps video
+  const overlayScale = options.target4K ? 0.5 : 1; // 1080p overlay PNGs = 4x fewer pixels on mobile, scaled cleanly to 4K
+  const ovWidth = Math.max(2, Math.round((outWidth * overlayScale) / 2) * 2);
+  const ovHeight = Math.max(2, Math.round((outHeight * overlayScale) / 2) * 2);
+
   const bitrate = `${options.bitrateMbps}M`;
   const bufsize = `${options.bitrateMbps * 2}M`;
-  const totalFrames = Math.max(1, Math.ceil(duration * fps));
+  const totalFrames = Math.max(1, Math.ceil(duration * overlayFps));
 
   const canvas = document.createElement('canvas');
-  canvas.width = outWidth;
-  canvas.height = outHeight;
+  canvas.width = ovWidth;
+  canvas.height = ovHeight;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Could not create 2D canvas context for caption rendering.');
   }
 
   // Pre-render a reusable blank transparent frame for gaps between captions
-  ctx.clearRect(0, 0, outWidth, outHeight);
+  ctx.clearRect(0, 0, ovWidth, ovHeight);
   const blankFrameBytes = await canvasToPngBytes(canvas);
 
   const ext = videoFile.name.split('.').pop()?.toLowerCase() || 'mp4';
@@ -189,9 +194,9 @@ export async function exportCaptionedVideo(
   await ffmpeg.writeFile(inputName, await fetchFile(videoFile));
 
   try {
-    // 1. Render animated caption overlay frames
+    // 1. Render animated caption overlay frames at 1080p 25fps (8x faster on mobile, upscaled cleanly to 4K 50fps)
     for (let i = 0; i < totalFrames; i++) {
-      const t = i / fps;
+      const t = i / overlayFps;
       const hasActive = segments.some(
         (s) => t >= s.startTime && t <= s.endTime
       );
@@ -201,8 +206,8 @@ export async function exportCaptionedVideo(
         // Clone the buffer because ffmpeg.writeFile transfers ownership to the Worker
         await ffmpeg.writeFile(frameName, new Uint8Array(blankFrameBytes));
       } else {
-        ctx.clearRect(0, 0, outWidth, outHeight);
-        renderCaptionsToCanvas(ctx, outWidth, outHeight, t, segments, style);
+        ctx.clearRect(0, 0, ovWidth, ovHeight);
+        renderCaptionsToCanvas(ctx, ovWidth, ovHeight, t, segments, style);
         const pngBytes = await canvasToPngBytes(canvas);
         await ffmpeg.writeFile(frameName, pngBytes);
       }
@@ -218,11 +223,11 @@ export async function exportCaptionedVideo(
       }
     }
 
-    // 2. Composite overlay onto original video & copy original Tamil audio
+    // 2. Composite overlay onto 4K 50fps video & copy original Tamil audio
     onProgress({
       stage: 'encoding-video',
       percent: 58,
-      message: 'Compositing captions & preserving original Tamil audio...',
+      message: 'Compositing 4K 50fps video & preserving original Tamil audio...',
     });
 
     const progressHandler = ({ progress }: { progress: number }) => {
@@ -230,7 +235,7 @@ export async function exportCaptionedVideo(
       onProgress({
         stage: 'encoding-video',
         percent: 58 + Math.round(clamped * 40),
-        message: `Encoding final MP4 (${Math.round(clamped * 100)}%)...`,
+        message: `Encoding 4K 50fps MP4 (${Math.round(clamped * 100)}%)...`,
       });
     };
 
@@ -238,14 +243,14 @@ export async function exportCaptionedVideo(
 
     try {
       const filterComplex = options.target4K
-        ? `[0:v]scale=${outWidth}:${outHeight}:flags=lanczos,fps=${fps}[base];[base][1:v]overlay=0:0:shortest=1[v]`
+        ? `[0:v]scale=${outWidth}:${outHeight}:flags=lanczos,fps=${fps}[base];[1:v]scale=${outWidth}:${outHeight}:flags=lanczos[ov];[base][ov]overlay=0:0:shortest=1[v]`
         : `[0:v]fps=${fps}[base];[base][1:v]overlay=0:0:shortest=1[v]`;
 
       const commonArgs = [
         '-i',
         inputName,
         '-framerate',
-        String(fps),
+        String(overlayFps),
         '-i',
         'cap_%05d.png',
         '-filter_complex',
