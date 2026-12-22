@@ -87,6 +87,14 @@ export interface CaptionStyle {
   backgroundOpacity: number; // 0 to 1
   showShadow: boolean;
   displayMode: DisplayMode;
+  // CapCut-style Text Effects
+  strokeColor?: string;
+  strokeWidth?: number; // 0..16 (relative to 1080p)
+  glowColor?: string;
+  glowBlur?: number; // 0..40
+  hardShadowColor?: string;
+  hardShadowOffset?: number; // 0..12
+  letterSpacing?: number; // -2..12
 }
 
 export interface VideoMetadata {
@@ -118,7 +126,125 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   backgroundOpacity: 0.72,
   showShadow: true,
   displayMode: 'sentence',
+  strokeColor: '#000000',
+  strokeWidth: 4,
+  glowColor: '#FACC15',
+  glowBlur: 0,
+  hardShadowColor: '#000000',
+  hardShadowOffset: 0,
+  letterSpacing: 0,
 };
+
+export interface CapCutTextEffect {
+  id: string;
+  name: string;
+  patch: Partial<CaptionStyle>;
+}
+
+export const CAPCUT_TEXT_EFFECTS: CapCutTextEffect[] = [
+  {
+    id: 'fx-classic-stroke',
+    name: 'Classic Outline',
+    patch: {
+      textColor: '#FFFFFF',
+      strokeColor: '#000000',
+      strokeWidth: 5,
+      glowBlur: 0,
+      hardShadowOffset: 0,
+      showShadow: true,
+    },
+  },
+  {
+    id: 'fx-heavy-comic',
+    name: 'Heavy Comic',
+    patch: {
+      textColor: '#FACC15',
+      strokeColor: '#000000',
+      strokeWidth: 10,
+      glowBlur: 0,
+      hardShadowColor: '#000000',
+      hardShadowOffset: 5,
+      showShadow: true,
+    },
+  },
+  {
+    id: 'fx-neon-cyan',
+    name: 'Neon Cyan',
+    patch: {
+      textColor: '#E0F2FE',
+      strokeColor: '#0891B2',
+      strokeWidth: 3,
+      glowColor: '#22D3EE',
+      glowBlur: 24,
+      hardShadowOffset: 0,
+      showShadow: false,
+    },
+  },
+  {
+    id: 'fx-neon-pink',
+    name: 'Neon Pink',
+    patch: {
+      textColor: '#FCE7F3',
+      strokeColor: '#BE185D',
+      strokeWidth: 3,
+      glowColor: '#EC4899',
+      glowBlur: 26,
+      hardShadowOffset: 0,
+      showShadow: false,
+    },
+  },
+  {
+    id: 'fx-gold-glow',
+    name: 'Gold Luxury',
+    patch: {
+      textColor: '#FEF08A',
+      strokeColor: '#713F12',
+      strokeWidth: 3,
+      glowColor: '#F59E0B',
+      glowBlur: 22,
+      hardShadowOffset: 0,
+      showShadow: true,
+    },
+  },
+  {
+    id: 'fx-3d-retro',
+    name: '3D Block',
+    patch: {
+      textColor: '#FFFFFF',
+      strokeColor: '#000000',
+      strokeWidth: 4,
+      glowBlur: 0,
+      hardShadowColor: '#EF4444',
+      hardShadowOffset: 7,
+      showShadow: false,
+    },
+  },
+  {
+    id: 'fx-neon-green',
+    name: 'Neon Mint',
+    patch: {
+      textColor: '#DCFCE7',
+      strokeColor: '#15803D',
+      strokeWidth: 3,
+      glowColor: '#4ADE80',
+      glowBlur: 24,
+      hardShadowOffset: 0,
+      showShadow: false,
+    },
+  },
+  {
+    id: 'fx-clean-soft',
+    name: 'Clean Soft',
+    patch: {
+      textColor: '#FFFFFF',
+      strokeColor: '#000000',
+      strokeWidth: 0,
+      glowBlur: 0,
+      hardShadowOffset: 0,
+      showShadow: true,
+    },
+  },
+];
 
 export const ANIMATION_PRESETS: {
   id: AnimationPreset;

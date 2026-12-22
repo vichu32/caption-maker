@@ -403,18 +403,40 @@ function renderSegmentToCanvas(
       ctx.restore();
     }
 
-    if (style.showShadow) {
+    // 1. Optional 3D / Hard Block Shadow
+    const hardOffset = (style.hardShadowOffset ?? 0) * scaleFactor;
+    if (hardOffset > 0) {
+      ctx.save();
+      ctx.fillStyle = style.hardShadowColor || '#000000';
+      ctx.fillText(displayText, -pw.width / 2 + hardOffset, hardOffset);
+      ctx.restore();
+    }
+
+    // 2. Neon Glow or Soft Drop Shadow
+    const glowBlur = (style.glowBlur ?? 0) * scaleFactor;
+    if (glowBlur > 0) {
+      ctx.shadowColor = style.glowColor || style.highlightColor;
+      ctx.shadowBlur = glowBlur;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+    } else if (style.showShadow) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
       ctx.shadowBlur = fontSize * 0.22;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = fontSize * 0.06;
     }
 
-    // Subtle stroke for crisp legibility over bright footage
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.lineWidth = Math.max(2, fontSize * 0.075);
-    ctx.strokeText(displayText, -pw.width / 2, 0);
+    // 3. CapCut-style Outline / Stroke
+    const strokeW =
+      style.strokeWidth !== undefined
+        ? style.strokeWidth * scaleFactor
+        : Math.max(2, fontSize * 0.075);
+    if (strokeW > 0) {
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = style.strokeColor || 'rgba(0, 0, 0, 0.65)';
+      ctx.lineWidth = strokeW;
+      ctx.strokeText(displayText, -pw.width / 2, 0);
+    }
 
     if (style.preset === 'gold-condensed' && isCurrentWord) {
       const grad = ctx.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5);

@@ -14,6 +14,7 @@ import {
   ANIMATION_PRESETS,
   AnimationPreset,
   CAPCUT_TEMPLATES,
+  CAPCUT_TEXT_EFFECTS,
   CapCutTemplate,
   CaptionPosition,
   CaptionSegment,
@@ -706,6 +707,146 @@ export const StylePanel: React.FC<StylePanelProps> = ({
                 title={`Highlight: ${hex}`}
               />
             ))}
+          </div>
+        </div>
+
+        {/* CapCut Text Effects / Styles Grid */}
+        <div className="space-y-2 pt-2 border-t border-zinc-800/70">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-medium text-zinc-300">
+              CapCut Text Effects
+            </label>
+            <span className="text-[10px] text-zinc-500">1-Tap Style</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {CAPCUT_TEXT_EFFECTS.map((fx) => {
+              const p = fx.patch;
+              const isFxActive =
+                (p.strokeWidth ?? 0) === (style.strokeWidth ?? 4) &&
+                (p.glowBlur ?? 0) === (style.glowBlur ?? 0) &&
+                (p.hardShadowOffset ?? 0) === (style.hardShadowOffset ?? 0) &&
+                (p.textColor?.toUpperCase() ?? '') === style.textColor.toUpperCase();
+              return (
+                <button
+                  key={fx.id}
+                  type="button"
+                  onClick={() => onChange({ ...style, ...p })}
+                  className={`flex flex-col items-center justify-center rounded-lg border py-2 px-1 transition-all ${
+                    isFxActive
+                      ? 'border-amber-500 bg-amber-500/15'
+                      : 'border-zinc-800 bg-zinc-950 hover:border-zinc-600'
+                  }`}
+                  title={fx.name}
+                >
+                  <span
+                    className="text-base font-extrabold leading-none"
+                    style={{
+                      color: p.textColor || '#FFFFFF',
+                      WebkitTextStroke:
+                        (p.strokeWidth ?? 0) > 0
+                          ? `1px ${p.strokeColor || '#000'}`
+                          : undefined,
+                      textShadow:
+                        (p.glowBlur ?? 0) > 0
+                          ? `0 0 8px ${p.glowColor || '#FACC15'}`
+                          : (p.hardShadowOffset ?? 0) > 0
+                            ? `2px 2px 0 ${p.hardShadowColor || '#000'}`
+                            : '0 1px 2px rgba(0,0,0,0.8)',
+                    }}
+                  >
+                    Aa
+                  </span>
+                  <span className="mt-1 text-[9px] font-medium text-zinc-400 truncate w-full text-center">
+                    {fx.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Fine-tune Stroke, Glow & 3D Shadow */}
+        <div className="space-y-2.5 pt-2 border-t border-zinc-800/70">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
+                <span>Outline</span>
+                <span className="font-mono text-zinc-200">
+                  {style.strokeWidth ?? 4}px
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="color"
+                  value={style.strokeColor ?? '#000000'}
+                  onChange={(e) => update('strokeColor', e.target.value)}
+                  className="h-5 w-6 cursor-pointer rounded border border-zinc-700 bg-transparent shrink-0"
+                />
+                <input
+                  type="range"
+                  min={0}
+                  max={14}
+                  step={1}
+                  value={style.strokeWidth ?? 4}
+                  onChange={(e) => update('strokeWidth', Number(e.target.value))}
+                  className="w-full accent-amber-500 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
+                <span>Neon Glow</span>
+                <span className="font-mono text-zinc-200">
+                  {style.glowBlur ?? 0}px
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="color"
+                  value={style.glowColor ?? '#FACC15'}
+                  onChange={(e) => update('glowColor', e.target.value)}
+                  className="h-5 w-6 cursor-pointer rounded border border-zinc-700 bg-transparent shrink-0"
+                />
+                <input
+                  type="range"
+                  min={0}
+                  max={36}
+                  step={2}
+                  value={style.glowBlur ?? 0}
+                  onChange={(e) => update('glowBlur', Number(e.target.value))}
+                  className="w-full accent-amber-500 cursor-pointer"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
+              <span>3D Block Shadow</span>
+              <span className="font-mono text-zinc-200">
+                {style.hardShadowOffset ?? 0}px
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={style.hardShadowColor ?? '#000000'}
+                onChange={(e) => update('hardShadowColor', e.target.value)}
+                className="h-5 w-6 cursor-pointer rounded border border-zinc-700 bg-transparent shrink-0"
+              />
+              <input
+                type="range"
+                min={0}
+                max={12}
+                step={1}
+                value={style.hardShadowOffset ?? 0}
+                onChange={(e) =>
+                  update('hardShadowOffset', Number(e.target.value))
+                }
+                className="w-full accent-amber-500 cursor-pointer"
+              />
+            </div>
           </div>
         </div>
 
