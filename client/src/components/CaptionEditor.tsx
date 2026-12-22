@@ -1,11 +1,18 @@
 import React from 'react';
-import { Plus, Scissors, Sparkles, Trash2 } from 'lucide-react';
-import { CaptionSegment, GeminiModelOption } from '../types/caption';
+import { Plus, Scissors, Sparkles, Trash2, Type } from 'lucide-react';
+import {
+  CaptionSegment,
+  GeminiModelOption,
+  SelectedTextTarget,
+  TextLayer,
+} from '../types/caption';
 import { redistributeWordTimings } from '../utils/srt';
 
 interface CaptionEditorProps {
   segments: CaptionSegment[];
+  textLayers: TextLayer[];
   selectedSegmentId: string | null;
+  selectedTarget: SelectedTextTarget | null;
   currentTime: number;
   isTranscribing: boolean;
   transcribeStatus: string;
@@ -20,11 +27,17 @@ interface CaptionEditorProps {
   onDeleteSegment: (id: string) => void;
   onAddSegment: () => void;
   onSplitSegment: (seg: CaptionSegment) => void;
+  onAddTextLayer: () => void;
+  onSelectTextLayer: (layer: TextLayer) => void;
+  onUpdateTextLayer: (updated: TextLayer) => void;
+  onDeleteTextLayer: (id: string) => void;
 }
 
 export const CaptionEditor: React.FC<CaptionEditorProps> = ({
   segments,
+  textLayers,
   selectedSegmentId,
+  selectedTarget,
   currentTime,
   isTranscribing,
   transcribeStatus,
@@ -39,6 +52,10 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
   onDeleteSegment,
   onAddSegment,
   onSplitSegment,
+  onAddTextLayer,
+  onSelectTextLayer,
+  onUpdateTextLayer,
+  onDeleteTextLayer,
 }) => {
   const handleTextChange = (seg: CaptionSegment, newText: string) => {
     onUpdateSegment({
@@ -120,7 +137,16 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
             title="Add caption at current time"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add
+            Caption
+          </button>
+
+          <button
+            onClick={onAddTextLayer}
+            className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 px-2.5 py-1 text-xs font-medium text-cyan-300 hover:bg-cyan-500/25 transition-colors"
+            title="Add an independent draggable text layer"
+          >
+            <Type className="h-3.5 w-3.5" />
+            + Text Layer
           </button>
         </div>
       </div>
@@ -132,8 +158,105 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
         </div>
       )}
 
-      {/* Segments list */}
+      {/* Segments & Text Layers list */}
       <div className="mt-3 flex-1 overflow-y-auto space-y-2.5 pr-1">
+        {textLayers.length > 0 && (
+          <div className="space-y-2 pb-2 border-b border-zinc-800/80">
+            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+              <span className="flex items-center gap-1.5">
+                <Type className="h-3 w-3" />
+                Text Layers ({textLayers.length})
+              </span>
+              <span className="text-[10px] font-normal text-zinc-500">
+                Drag on preview
+              </span>
+            </div>
+
+            {textLayers.map((layer, lIdx) => {
+              const isLayerSelected =
+                selectedTarget?.kind === 'layer' &&
+                selectedTarget.id === layer.id;
+              const isLayerVisible =
+                currentTime >= layer.startTime && currentTime <= layer.endTime;
+
+              return (
+                <div
+                  key={layer.id}
+                  onClick={() => onSelectTextLayer(layer)}
+                  className={`rounded-xl border p-2.5 transition-colors cursor-pointer ${
+                    isLayerSelected
+                      ? 'border-cyan-400 bg-cyan-500/10'
+                      : isLayerVisible
+                        ? 'border-cyan-500/40 bg-zinc-900/70'
+                        : 'border-zinc-800 bg-zinc-900/40 hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <span className="font-mono text-[11px] font-semibold text-cyan-300">
+                      Layer #{lIdx + 1}
+                    </span>
+
+                    <div
+                      className="flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step={0.1}
+                        min={0}
+                        value={layer.startTime}
+                        onChange={(e) =>
+                          onUpdateTextLayer({
+                            ...layer,
+                            startTime: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-14 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100"
+                      />
+                      <span className="text-[11px] text-zinc-500">→</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step={0.1}
+                        min={0}
+                        value={layer.endTime}
+                        onChange={(e) =>
+                          onUpdateTextLayer({
+                            ...layer,
+                            endTime: Math.max(
+                              layer.startTime + 0.2,
+                              Number(e.target.value) || layer.startTime + 1
+                            ),
+                          })
+                        }
+                        className="w-14 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100"
+                      />
+                      <button
+                        onClick={() => onDeleteTextLayer(layer.id)}
+                        className="rounded p-1 text-zinc-400 hover:bg-red-950/60 hover:text-red-400"
+                        title="Delete text layer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={layer.text}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) =>
+                      onUpdateTextLayer({ ...layer, text: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-zinc-700/80 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-white focus:border-cyan-400 focus:outline-none"
+                    placeholder="Enter overlay text..."
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
         {segments.length === 0 && !isTranscribing && (
           <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-400">
             No captions yet. Click <strong>Transcribe</strong> to analyze Tamil audio

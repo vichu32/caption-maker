@@ -1,5 +1,15 @@
 import React, { useEffect, useRef } from 'react';
-import { Check, Sparkles } from 'lucide-react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  Check,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
 import {
   ANIMATION_PRESETS,
   AnimationPreset,
@@ -10,12 +20,24 @@ import {
   CaptionStyle,
   DisplayMode,
   FONT_OPTIONS,
+  SelectedTextTarget,
+  TextLayer,
 } from '../types/caption';
 import { renderCaptionsToCanvas } from '../utils/captionRenderer';
 
 interface StylePanelProps {
   style: CaptionStyle;
   onChange: (next: CaptionStyle) => void;
+  selectedTarget: SelectedTextTarget | null;
+  segments: CaptionSegment[];
+  textLayers: TextLayer[];
+  currentTime: number;
+  onTransformChange: (
+    target: SelectedTextTarget,
+    patch: { x?: number; y?: number; scale?: number; rotation?: number },
+    commitHistory: boolean
+  ) => void;
+  onApplyPositionToAllCaptions: (x: number, y: number, scale: number, rotation: number) => void;
 }
 
 const COLOR_SWATCHES = [
@@ -44,9 +66,40 @@ const DEMO_SEGMENT: CaptionSegment[] = [
   },
 ];
 
-export const StylePanel: React.FC<StylePanelProps> = ({ style, onChange }) => {
+export const StylePanel: React.FC<StylePanelProps> = ({
+  style,
+  onChange,
+  selectedTarget,
+  segments,
+  textLayers,
+  currentTime,
+  onTransformChange,
+  onApplyPositionToAllCaptions,
+}) => {
   const canvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
   const templateCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
+
+  // Resolve target for Position & Transform controls (selected item, or active caption at playhead)
+  const activeSeg = segments.find(
+    (s) => currentTime >= s.startTime && currentTime <= s.endTime
+  );
+  const resolvedTarget: SelectedTextTarget | null =
+    selectedTarget ??
+    (activeSeg ? { kind: 'segment', id: activeSeg.id } : null);
+
+  const targetItem =
+    resolvedTarget?.kind === 'layer'
+      ? textLayers.find((l) => l.id === resolvedTarget.id)
+      : resolvedTarget?.kind === 'segment'
+        ? segments.find((s) => s.id === resolvedTarget.id)
+        : undefined;
+
+  const defaultY =
+    style.position === 'top' ? 0.14 : style.position === 'center' ? 0.5 : 0.84;
+  const curX = targetItem?.x ?? 0.5;
+  const curY = targetItem?.y ?? defaultY;
+  const curScale = targetItem?.scale ?? 1;
+  const curRotation = targetItem?.rotation ?? 0;
 
   const update = <K extends keyof CaptionStyle>(key: K, value: CaptionStyle[K]) => {
     onChange({ ...style, [key]: value });
@@ -291,6 +344,171 @@ export const StylePanel: React.FC<StylePanelProps> = ({ style, onChange }) => {
           </div>
         </div>
       </div>
+
+      {/* Position, Alignment, Scale & Rotation Controls */}
+      {resolvedTarget && targetItem && (
+        <div className="space-y-3 pt-2 border-t border-zinc-800/80">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              Position & Transform
+            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                onTransformChange(
+                  resolvedTarget,
+                  { x: 0.5, y: defaultY, scale: 1, rotation: 0 },
+                  true
+                )
+              }
+              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+              title="Reset position, scale, and rotation"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Reset
+            </button>
+          </div>
+
+          {/* Horizontal & Vertical Alignment */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <span className="block text-[11px] text-zinc-500 mb-1">
+                Horizontal Align
+              </span>
+              <div className="grid grid-cols-3 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTransformChange(resolvedTarget, { x: 0.2 }, true)
+                  }
+                  className="flex items-center justify-center rounded-md py-1.5 text-zinc-300 hover:bg-zinc-800"
+                  title="Align Left"
+                >
+                  <AlignStartVertical className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTransformChange(resolvedTarget, { x: 0.5 }, true)
+                  }
+                  className="flex items-center justify-center rounded-md py-1.5 text-zinc-300 hover:bg-zinc-800"
+                  title="Center Horizontally"
+                >
+                  <AlignCenterVertical className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTransformChange(resolvedTarget, { x: 0.8 }, true)
+                  }
+                  className="flex items-center justify-center rounded-md py-1.5 text-zinc-300 hover:bg-zinc-800"
+                  title="Align Right"
+                >
+                  <AlignEndVertical className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-[11px] text-zinc-500 mb-1">
+                Vertical Align
+              </span>
+              <div className="grid grid-cols-3 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTransformChange(resolvedTarget, { y: 0.14 }, true)
+                  }
+                  className="flex items-center justify-center rounded-md py-1.5 text-zinc-300 hover:bg-zinc-800"
+                  title="Align Top"
+                >
+                  <AlignStartHorizontal className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTransformChange(resolvedTarget, { y: 0.5 }, true)
+                  }
+                  className="flex items-center justify-center rounded-md py-1.5 text-zinc-300 hover:bg-zinc-800"
+                  title="Center Vertically"
+                >
+                  <AlignCenterHorizontal className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTransformChange(resolvedTarget, { y: 0.84 }, true)
+                  }
+                  className="flex items-center justify-center rounded-md py-1.5 text-zinc-300 hover:bg-zinc-800"
+                  title="Align Bottom"
+                >
+                  <AlignEndHorizontal className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
+                <span>Scale</span>
+                <span className="font-mono text-zinc-200">
+                  {Math.round(curScale * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.35}
+                max={3.0}
+                step={0.05}
+                value={curScale}
+                onChange={(e) =>
+                  onTransformChange(
+                    resolvedTarget,
+                    { scale: Number(e.target.value) },
+                    true
+                  )
+                }
+                className="w-full accent-amber-500 cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11px] text-zinc-400 mb-1">
+                <span>Rotation</span>
+                <span className="font-mono text-zinc-200">{curRotation}°</span>
+              </div>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                step={1}
+                value={curRotation}
+                onChange={(e) =>
+                  onTransformChange(
+                    resolvedTarget,
+                    { rotation: Number(e.target.value) },
+                    true
+                  )
+                }
+                className="w-full accent-amber-500 cursor-pointer"
+              />
+            </div>
+          </div>
+
+          {resolvedTarget.kind === 'segment' && segments.length > 1 && (
+            <button
+              type="button"
+              onClick={() =>
+                onApplyPositionToAllCaptions(curX, curY, curScale, curRotation)
+              }
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-900 py-1.5 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 transition-colors"
+            >
+              Apply Position & Size to All Captions
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Typography */}
       <div className="space-y-3 pt-2 border-t border-zinc-800/80">

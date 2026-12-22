@@ -1,6 +1,11 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
-import { CaptionSegment, CaptionStyle, ExportProgress } from '../types/caption';
+import {
+  CaptionSegment,
+  CaptionStyle,
+  ExportProgress,
+  TextLayer,
+} from '../types/caption';
 import { renderCaptionsToCanvas } from './captionRenderer';
 
 let ffmpegInstance: FFmpeg | null = null;
@@ -151,6 +156,7 @@ interface UniqueOverlayResult {
  */
 async function buildUniqueOverlayConcat(
   segments: CaptionSegment[],
+  textLayers: TextLayer[],
   style: CaptionStyle,
   ovWidth: number,
   ovHeight: number,
@@ -185,33 +191,48 @@ async function buildUniqueOverlayConcat(
     const t = i * stepDur;
     const dur = i === totalSteps - 1 ? Math.max(0.04, duration - t) : stepDur;
     const activeSeg = segments.find((s) => t >= s.startTime && t <= s.endTime);
+    const activeLayers = textLayers.filter(
+      (l) => t >= l.startTime && t <= l.endTime
+    );
 
     let fileName = 'u_blank.png';
 
-    if (!activeSeg) {
+    if (!activeSeg && activeLayers.length === 0) {
       lastCacheKey = 'blank';
       lastFileName = 'u_blank.png';
     } else {
-      const activeWordIdx = activeSeg.words.findIndex(
-        (w) => t >= w.startTime && t <= w.endTime
-      );
-      const segDur = Math.max(0.1, activeSeg.endTime - activeSeg.startTime);
-      const elapsed = t - activeSeg.startTime;
-      const remaining = activeSeg.endTime - t;
-      const inDur = Math.min(segDur * 0.45, 0.28 / style.animationSpeed);
-      const outDur = Math.min(segDur * 0.3, 0.2 / style.animationSpeed);
-      const inSettled = elapsed >= inDur;
-      const outSettled = remaining >= outDur;
-      const cacheKey =
-        inSettled && outSettled
-          ? `${activeSeg.id}:${activeWordIdx}:settled`
-          : `${activeSeg.id}:${activeWordIdx}:${i}`;
+      const segKey = activeSeg
+        ? (() => {
+            const activeWordIdx = activeSeg.words.findIndex(
+              (w) => t >= w.startTime && t <= w.endTime
+            );
+            const segDur = Math.max(0.1, activeSeg.endTime - activeSeg.startTime);
+            const elapsed = t - activeSeg.startTime;
+            const remaining = activeSeg.endTime - t;
+            const inDur = Math.min(segDur * 0.45, 0.28 / style.animationSpeed);
+            const outDur = Math.min(segDur * 0.3, 0.2 / style.animationSpeed);
+            const settled = elapsed >= inDur && remaining >= outDur;
+            return settled
+              ? `${activeSeg.id}:${activeWordIdx}:settled`
+              : `${activeSeg.id}:${activeWordIdx}:${i}`;
+          })()
+        : 'noseg';
+      const layerKey = activeLayers.map((l) => `${l.id}:${i}`).join(',');
+      const cacheKey = `${segKey}|${layerKey}`;
 
       if (cacheKey === lastCacheKey && lastFileName) {
         fileName = lastFileName;
       } else {
         ctx.clearRect(0, 0, ovWidth, ovHeight);
-        renderCaptionsToCanvas(ctx, ovWidth, ovHeight, t, segments, style);
+        renderCaptionsToCanvas(
+          ctx,
+          ovWidth,
+          ovHeight,
+          t,
+          segments,
+          style,
+          textLayers
+        );
         const pngBytes = await canvasToPngBytes(canvas);
         fileName = `u_${uniqueCounter++}.png`;
         uniqueFiles.push({ name: fileName, bytes: pngBytes });
@@ -313,7 +334,8 @@ export async function exportCaptionedVideo(
   height: number,
   duration: number,
   onProgress: (progress: ExportProgress) => void,
-  options: ExportOptions = DEFAULT_EXPORT_OPTIONS
+  options: ExportOptions = DEFAULT_EXPORT_OPTIONS,
+  textLayers: TextLayer[] = []
 ): Promise<Blob> {
   const { outWidth, outHeight } = computeOutputDimensions(
     width,
@@ -335,6 +357,7 @@ export async function exportCaptionedVideo(
 
   const { uniqueFiles, concatText } = await buildUniqueOverlayConcat(
     segments,
+    textLayers,
     style,
     ovWidth,
     ovHeight,

@@ -1,4 +1,10 @@
-import { CaptionSegment, CaptionStyle, CaptionWord } from '../types/caption';
+import {
+  CaptionSegment,
+  CaptionStyle,
+  CaptionWord,
+  RenderedTextBox,
+  TextLayer,
+} from '../types/caption';
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
@@ -54,19 +60,21 @@ interface PositionedWord {
   y: number;
 }
 
-export function renderCaptionsToCanvas(
+function getDefaultNormY(position: CaptionStyle['position']): number {
+  if (position === 'top') return 0.14;
+  if (position === 'center') return 0.5;
+  return 0.84;
+}
+
+function renderSegmentToCanvas(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   currentTime: number,
-  segments: CaptionSegment[],
-  style: CaptionStyle
-): void {
-  const activeSeg = segments.find(
-    (s) => currentTime >= s.startTime && currentTime <= s.endTime
-  );
-  if (!activeSeg) return;
-
+  activeSeg: CaptionSegment,
+  style: CaptionStyle,
+  kind: 'segment' | 'layer'
+): RenderedTextBox | null {
   const isCondensedPreset =
     style.preset === 'pill-box' || style.preset === 'gold-condensed';
   const scaleFactor = Math.min(width, height) / 1080;
@@ -110,7 +118,6 @@ export function renderCaptionsToCanvas(
     (w) => currentTime >= w.startTime && currentTime <= w.endTime
   );
   if (activeWordIdx === -1) {
-    // Find last word that started
     for (let i = wordsToRender.length - 1; i >= 0; i--) {
       if (currentTime >= wordsToRender[i].startTime) {
         activeWordIdx = i;
@@ -124,13 +131,12 @@ export function renderCaptionsToCanvas(
     const singleWord = wordsToRender[activeWordIdx];
     if (!singleWord) {
       ctx.restore();
-      return;
+      return null;
     }
     wordsToRender = [singleWord];
     activeWordIdx = 0;
   }
 
-  // Filter for word-by-word preset (in sentence mode, reveal words sequentially)
   const visibleCount =
     style.preset === 'word-by-word' && style.displayMode === 'sentence'
       ? Math.max(
@@ -166,21 +172,26 @@ export function renderCaptionsToCanvas(
     lines.push({ words: currentLine, totalWidth: currentLineWidth });
   }
 
-  // Base Y coordinate from position setting
   const blockHeight = lines.length * lineHeight;
-  let centerY = height * 0.84;
-  if (style.position === 'top') centerY = height * 0.14;
-  else if (style.position === 'center') centerY = height * 0.5;
+  const normX = activeSeg.x ?? 0.5;
+  const normY = activeSeg.y ?? getDefaultNormY(style.position);
+  const userScale = activeSeg.scale ?? 1;
+  const userRotation = activeSeg.rotation ?? 0;
 
-  // Clamp so captions never clip off-screen
-  const minCenterY = blockHeight / 2 + fontSize * 0.6;
-  const maxCenterY = height - blockHeight / 2 - fontSize * 0.6;
-  centerY = Math.max(minCenterY, Math.min(maxCenterY, centerY));
+  const centerX = normX * width;
+  let centerY = normY * height;
+
+  // Only auto-clamp when using default preset positioning (not custom-dragged)
+  if (activeSeg.y === undefined) {
+    const minCenterY = blockHeight / 2 + fontSize * 0.6;
+    const maxCenterY = height - blockHeight / 2 - fontSize * 0.6;
+    centerY = Math.max(minCenterY, Math.min(maxCenterY, centerY));
+  }
 
   // Compute global transform for segment-level animation presets
   let globalAlpha = 1;
   let offsetY = 0;
-  let scale = 1;
+  let animScale = 1;
   let letterExpand = 0;
 
   switch (style.preset) {
@@ -196,7 +207,7 @@ export function renderCaptionsToCanvas(
     }
     case 'pop': {
       const e = easeOutBack(inProgress);
-      scale = 0.65 + 0.35 * e;
+      animScale = 0.65 + 0.35 * e;
       globalAlpha = Math.min(easeOutCubic(inProgress * 1.4), outProgress);
       break;
     }
@@ -204,12 +215,12 @@ export function renderCaptionsToCanvas(
       const e = easeOutCubic(inProgress);
       globalAlpha = Math.min(e, outProgress);
       letterExpand = (1 - e) * fontSize * 0.18;
-      scale = 0.96 + 0.04 * e;
+      animScale = 0.96 + 0.04 * e;
       break;
     }
     case 'promo': {
       const e = easeOutBack(inProgress);
-      scale = 0.88 + 0.12 * e;
+      animScale = 0.88 + 0.12 * e;
       offsetY = (1 - easeOutCubic(inProgress)) * fontSize * 0.35;
       globalAlpha = Math.min(easeOutCubic(inProgress * 1.4), outProgress);
       break;
@@ -225,15 +236,17 @@ export function renderCaptionsToCanvas(
         const w = wordsToRender[0];
         const wElapsed = currentTime - w.startTime;
         const wIn = Math.min(1, wElapsed / Math.max(0.05, 0.14 / style.animationSpeed));
-        scale = 0.78 + 0.22 * easeOutBack(wIn);
+        animScale = 0.78 + 0.22 * easeOutBack(wIn);
       }
       break;
     }
   }
 
   ctx.globalAlpha = Math.max(0, Math.min(1, globalAlpha));
-  ctx.translate(width / 2, centerY + offsetY);
-  ctx.scale(scale, scale);
+  ctx.translate(centerX, centerY + offsetY);
+  ctx.rotate((userRotation * Math.PI) / 180);
+  const combinedScale = userScale * animScale;
+  ctx.scale(combinedScale, combinedScale);
 
   // Position words relative to (0, 0) center
   const positionedWords: PositionedWord[] = [];
@@ -417,4 +430,117 @@ export function renderCaptionsToCanvas(
   }
 
   ctx.restore();
+
+  return {
+    kind,
+    id: activeSeg.id,
+    cx: centerX,
+    cy: centerY,
+    width: boxW * userScale,
+    height: boxH * userScale,
+    rotation: userRotation,
+    scale: userScale,
+    normX,
+    normY: centerY / Math.max(1, height),
+  };
+}
+
+function layerToSegment(layer: TextLayer): CaptionSegment {
+  const tokens = layer.text.trim().split(/\s+/).filter(Boolean);
+  const dur = Math.max(0.2, layer.endTime - layer.startTime);
+  const step = dur / Math.max(1, tokens.length);
+  return {
+    id: layer.id,
+    tamilText: '',
+    tanglishText: layer.text,
+    startTime: layer.startTime,
+    endTime: layer.endTime,
+    x: layer.x,
+    y: layer.y,
+    scale: layer.scale,
+    rotation: layer.rotation,
+    words: tokens.map((t, idx) => ({
+      text: t,
+      startTime: layer.startTime + idx * step,
+      endTime: layer.startTime + (idx + 1) * step,
+    })),
+  };
+}
+
+export function renderAllToCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  currentTime: number,
+  segments: CaptionSegment[],
+  style: CaptionStyle,
+  textLayers: TextLayer[] = []
+): RenderedTextBox[] {
+  const boxes: RenderedTextBox[] = [];
+
+  const activeSeg = segments.find(
+    (s) => currentTime >= s.startTime && currentTime <= s.endTime
+  );
+  if (activeSeg) {
+    const box = renderSegmentToCanvas(
+      ctx,
+      width,
+      height,
+      currentTime,
+      activeSeg,
+      style,
+      'segment'
+    );
+    if (box) boxes.push(box);
+  }
+
+  for (const layer of textLayers) {
+    if (currentTime < layer.startTime || currentTime > layer.endTime) continue;
+    const layerStyle: CaptionStyle = {
+      ...style,
+      preset: layer.preset,
+      fontFamily: layer.fontFamily,
+      fontSize: layer.fontSize,
+      fontWeight: layer.fontWeight,
+      textColor: layer.textColor,
+      highlightColor: layer.highlightColor,
+      showBackground: layer.showBackground,
+      backgroundColor: layer.backgroundColor,
+      backgroundOpacity: layer.backgroundOpacity,
+      showShadow: layer.showShadow,
+      displayMode: 'sentence',
+    };
+    const box = renderSegmentToCanvas(
+      ctx,
+      width,
+      height,
+      currentTime,
+      layerToSegment(layer),
+      layerStyle,
+      'layer'
+    );
+    if (box) boxes.push(box);
+  }
+
+  return boxes;
+}
+
+export function renderCaptionsToCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  currentTime: number,
+  segments: CaptionSegment[],
+  style: CaptionStyle,
+  textLayers: TextLayer[] = []
+): RenderedTextBox[] {
+  return renderAllToCanvas(
+    ctx,
+    width,
+    height,
+    currentTime,
+    segments,
+    style,
+    textLayers
+  );
 }

@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Download,
   FileText,
   Palette,
+  Redo2,
   RotateCcw,
   Sparkles,
   Subtitles,
+  Undo2,
 } from 'lucide-react';
 import {
   CaptionSegment,
@@ -15,6 +17,8 @@ import {
   DEFAULT_GEMINI_MODELS,
   ExportProgress,
   GeminiModelOption,
+  SelectedTextTarget,
+  TextLayer,
   VideoMetadata,
 } from './types/caption';
 import {
@@ -60,9 +64,23 @@ export function App() {
   const [selectedModel, setSelectedModel] = useState<string>('gemini-3.5-flash-lite');
   const [video, setVideo] = useState<VideoMetadata | null>(null);
   const [segments, setSegments] = useState<CaptionSegment[]>([]);
+  const [textLayers, setTextLayers] = useState<TextLayer[]>([]);
   const [style, setStyle] = useState<CaptionStyle>(DEFAULT_CAPTION_STYLE);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<SelectedTextTarget | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
+
+  // Undo / Redo history for text positioning, transforms, and layers
+  const [historyPast, setHistoryPast] = useState<
+    { segments: CaptionSegment[]; textLayers: TextLayer[] }[]
+  >([]);
+  const [historyFuture, setHistoryFuture] = useState<
+    { segments: CaptionSegment[]; textLayers: TextLayer[] }[]
+  >([]);
+  const dragSnapshotRef = useRef<{
+    segments: CaptionSegment[];
+    textLayers: TextLayer[];
+  } | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [seekRequest, setSeekRequest] = useState<number | null>(null);
 
@@ -95,6 +113,141 @@ export function App() {
       })
       .catch(() => setBackendConfigured(false));
   }, []);
+
+  const pushHistory = useCallback(
+    (snap?: { segments: CaptionSegment[]; textLayers: TextLayer[] }) => {
+      const entry = snap ?? { segments, textLayers };
+      setHistoryPast((prev) => [...prev.slice(-29), entry]);
+      setHistoryFuture([]);
+    },
+    [segments, textLayers]
+  );
+
+  const handleUndo = useCallback(() => {
+    setHistoryPast((prev) => {
+      if (prev.length === 0) return prev;
+      const previous = prev[prev.length - 1];
+      setHistoryFuture((f) => [{ segments, textLayers }, ...f.slice(0, 29)]);
+      setSegments(previous.segments);
+      setTextLayers(previous.textLayers);
+      return prev.slice(0, -1);
+    });
+  }, [segments, textLayers]);
+
+  const handleRedo = useCallback(() => {
+    setHistoryFuture((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[0];
+      setHistoryPast((p) => [...p.slice(-29), { segments, textLayers }]);
+      setSegments(next.segments);
+      setTextLayers(next.textLayers);
+      return prev.slice(1);
+    });
+  }, [segments, textLayers]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo]);
+
+  const handleTransformChange = useCallback(
+    (
+      target: SelectedTextTarget,
+      patch: { x?: number; y?: number; scale?: number; rotation?: number },
+      commitHistory: boolean
+    ) => {
+      if (!commitHistory && !dragSnapshotRef.current) {
+        dragSnapshotRef.current = { segments, textLayers };
+      }
+
+      if (Object.keys(patch).length > 0) {
+        if (commitHistory && !dragSnapshotRef.current) {
+          pushHistory();
+        }
+        if (target.kind === 'segment') {
+          setSegments((prev) =>
+            prev.map((s) => (s.id === target.id ? { ...s, ...patch } : s))
+          );
+        } else {
+          setTextLayers((prev) =>
+            prev.map((l) => (l.id === target.id ? { ...l, ...patch } : l))
+          );
+        }
+      }
+
+      if (commitHistory && dragSnapshotRef.current) {
+        pushHistory(dragSnapshotRef.current);
+        dragSnapshotRef.current = null;
+      }
+    },
+    [segments, textLayers, pushHistory]
+  );
+
+  const handleApplyPositionToAllCaptions = (
+    x: number,
+    y: number,
+    scale: number,
+    rotation: number
+  ) => {
+    pushHistory();
+    setSegments((prev) => prev.map((s) => ({ ...s, x, y, scale, rotation })));
+  };
+
+  const handleAddTextLayer = () => {
+    pushHistory();
+    const start = Number(currentTime.toFixed(2));
+    const end = Number(
+      Math.min(video?.duration ?? start + 4, start + 4).toFixed(2)
+    );
+    const newLayer: TextLayer = {
+      id: `layer-${Date.now()}`,
+      text: 'NEW TEXT',
+      startTime: start,
+      endTime: Math.max(start + 0.5, end),
+      x: 0.5,
+      y: 0.25,
+      scale: 1,
+      rotation: 0,
+      fontFamily: style.fontFamily,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      textColor: style.textColor,
+      highlightColor: style.highlightColor,
+      preset: style.preset,
+      showBackground: false,
+      backgroundColor: style.backgroundColor,
+      backgroundOpacity: style.backgroundOpacity,
+      showShadow: style.showShadow,
+    };
+    setTextLayers((prev) => [...prev, newLayer]);
+    setSelectedTarget({ kind: 'layer', id: newLayer.id });
+  };
+
+  const handleUpdateTextLayer = (updated: TextLayer) => {
+    setTextLayers((prev) =>
+      prev.map((l) => (l.id === updated.id ? updated : l))
+    );
+  };
+
+  const handleDeleteTextLayer = (id: string) => {
+    pushHistory();
+    setTextLayers((prev) => prev.filter((l) => l.id !== id));
+    if (selectedTarget?.kind === 'layer' && selectedTarget.id === id) {
+      setSelectedTarget(null);
+    }
+  };
 
   const runTranscription = useCallback(
     async (
@@ -302,7 +455,8 @@ export function App() {
         video.height,
         video.duration,
         (prog) => setExportProgress(prog),
-        opts
+        opts,
+        textLayers
       );
       const url = URL.createObjectURL(mp4Blob);
       setExportedUrl(url);
@@ -337,7 +491,25 @@ export function App() {
         </div>
 
         {video && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              onClick={handleUndo}
+              disabled={historyPast.length === 0}
+              className="inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800 disabled:opacity-35"
+              title="Undo (Ctrl+Z)"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              onClick={handleRedo}
+              disabled={historyFuture.length === 0}
+              className="inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800 disabled:opacity-35"
+              title="Redo (Ctrl+Y)"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+
             {segments.length === 0 && !isTranscribing && (
               <button
                 onClick={handleLoadSampleCaptions}
@@ -416,9 +588,13 @@ export function App() {
               <VideoPreview
                 video={video}
                 segments={segments}
+                textLayers={textLayers}
                 style={style}
                 currentTime={currentTime}
                 isPlaying={isPlaying}
+                selectedTarget={selectedTarget}
+                onSelectTarget={setSelectedTarget}
+                onTransformChange={handleTransformChange}
                 onTimeUpdate={setCurrentTime}
                 onPlayPause={setIsPlaying}
                 onSeekRequest={seekRequest}
@@ -468,7 +644,9 @@ export function App() {
               {activeTab === 'captions' ? (
                 <CaptionEditor
                   segments={segments}
+                  textLayers={textLayers}
                   selectedSegmentId={selectedSegmentId}
+                  selectedTarget={selectedTarget}
                   currentTime={currentTime}
                   isTranscribing={isTranscribing}
                   transcribeStatus={transcribeStatus}
@@ -482,15 +660,32 @@ export function App() {
                   }
                   onSelectSegment={(seg) => {
                     setSelectedSegmentId(seg.id);
+                    setSelectedTarget({ kind: 'segment', id: seg.id });
                     setSeekRequest(seg.startTime);
                   }}
                   onUpdateSegment={handleUpdateSegment}
                   onDeleteSegment={handleDeleteSegment}
                   onAddSegment={handleAddSegment}
                   onSplitSegment={handleSplitSegment}
+                  onAddTextLayer={handleAddTextLayer}
+                  onSelectTextLayer={(layer) => {
+                    setSelectedTarget({ kind: 'layer', id: layer.id });
+                    setSeekRequest(layer.startTime);
+                  }}
+                  onUpdateTextLayer={handleUpdateTextLayer}
+                  onDeleteTextLayer={handleDeleteTextLayer}
                 />
               ) : (
-                <StylePanel style={style} onChange={setStyle} />
+                <StylePanel
+                  style={style}
+                  onChange={setStyle}
+                  selectedTarget={selectedTarget}
+                  segments={segments}
+                  textLayers={textLayers}
+                  currentTime={currentTime}
+                  onTransformChange={handleTransformChange}
+                  onApplyPositionToAllCaptions={handleApplyPositionToAllCaptions}
+                />
               )}
             </div>
           </aside>

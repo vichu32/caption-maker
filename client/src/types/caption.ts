@@ -11,6 +11,50 @@ export interface CaptionSegment {
   startTime: number;
   endTime: number;
   words: CaptionWord[];
+  // Optional CapCut-style normalized positioning & transform (0..1 canvas space)
+  x?: number;
+  y?: number;
+  scale?: number;
+  rotation?: number; // degrees
+}
+
+export interface TextLayer {
+  id: string;
+  text: string;
+  startTime: number;
+  endTime: number;
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  scale: number;
+  rotation: number; // degrees
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: 'bold' | 'regular';
+  textColor: string;
+  highlightColor: string;
+  preset: AnimationPreset;
+  showBackground: boolean;
+  backgroundColor: string;
+  backgroundOpacity: number;
+  showShadow: boolean;
+}
+
+export interface SelectedTextTarget {
+  kind: 'segment' | 'layer';
+  id: string;
+}
+
+export interface RenderedTextBox {
+  kind: 'segment' | 'layer';
+  id: string;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  rotation: number;
+  scale: number;
+  normX: number;
+  normY: number;
 }
 
 export type AnimationPreset =
