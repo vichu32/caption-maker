@@ -41,13 +41,41 @@ interface StylePanelProps {
 }
 
 const COLOR_SWATCHES = [
+  // Neutrals & Classics
   '#FFFFFF',
+  '#FEF3C7',
+  '#E4E4E7',
+  '#A1A1AA',
+  '#18181B',
+  '#000000',
+  // Golds, Yellows & Oranges
+  '#FEF08A',
   '#FACC15',
-  '#38BDF8',
-  '#F43F5E',
-  '#34D399',
-  '#A78BFA',
+  '#F59E0B',
   '#FB923C',
+  '#F97316',
+  '#EA580C',
+  // Reds, Corals & Pinks
+  '#EF4444',
+  '#F43F5E',
+  '#FB7185',
+  '#EC4899',
+  '#D946EF',
+  '#C026D3',
+  // Purples, Blues & Cyans
+  '#A855F7',
+  '#8B5CF6',
+  '#6366F1',
+  '#3B82F6',
+  '#38BDF8',
+  '#22D3EE',
+  // Greens & Teals
+  '#14B8A6',
+  '#10B981',
+  '#34D399',
+  '#4ADE80',
+  '#84CC16',
+  '#A3E635',
 ];
 
 const DEMO_LOOP_DURATION = 2.4;
@@ -601,55 +629,84 @@ export const StylePanel: React.FC<StylePanelProps> = ({
           Colors & Effects
         </h3>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Text Color</label>
-            <div className="flex items-center gap-2">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs text-zinc-400">Text Color</label>
+            <div className="flex items-center gap-1.5">
               <input
                 type="color"
                 value={style.textColor}
                 onChange={(e) => update('textColor', e.target.value)}
-                className="h-7 w-9 cursor-pointer rounded border border-zinc-700 bg-transparent"
+                className="h-6 w-8 cursor-pointer rounded border border-zinc-700 bg-transparent"
               />
-              <span className="font-mono text-xs text-zinc-300">
-                {style.textColor.toUpperCase()}
-              </span>
+              <input
+                type="text"
+                value={style.textColor.toUpperCase()}
+                onChange={(e) => {
+                  const v = e.target.value.trim();
+                  if (/^#[0-9A-Fa-f]{6}$/.test(v)) update('textColor', v);
+                }}
+                className="w-20 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200 focus:border-amber-500 focus:outline-none"
+                maxLength={7}
+              />
             </div>
           </div>
+          <div className="grid grid-cols-10 gap-1.5">
+            {COLOR_SWATCHES.map((hex) => (
+              <button
+                key={`txt-${hex}`}
+                type="button"
+                onClick={() => update('textColor', hex)}
+                style={{ backgroundColor: hex }}
+                className={`h-5 w-5 rounded-full border transition-transform ${
+                  style.textColor.toUpperCase() === hex
+                    ? 'border-white scale-110 ring-1 ring-amber-400'
+                    : 'border-zinc-700 hover:scale-105'
+                }`}
+                title={`Text: ${hex}`}
+              />
+            ))}
+          </div>
+        </div>
 
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">
-              Highlight Color
-            </label>
-            <div className="flex items-center gap-2">
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center justify-between">
+            <label className="text-xs text-zinc-400">Highlight Color</label>
+            <div className="flex items-center gap-1.5">
               <input
                 type="color"
                 value={style.highlightColor}
                 onChange={(e) => update('highlightColor', e.target.value)}
-                className="h-7 w-9 cursor-pointer rounded border border-zinc-700 bg-transparent"
+                className="h-6 w-8 cursor-pointer rounded border border-zinc-700 bg-transparent"
               />
-              <span className="font-mono text-xs text-zinc-300">
-                {style.highlightColor.toUpperCase()}
-              </span>
+              <input
+                type="text"
+                value={style.highlightColor.toUpperCase()}
+                onChange={(e) => {
+                  const v = e.target.value.trim();
+                  if (/^#[0-9A-Fa-f]{6}$/.test(v)) update('highlightColor', v);
+                }}
+                className="w-20 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200 focus:border-amber-500 focus:outline-none"
+                maxLength={7}
+              />
             </div>
           </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[11px] text-zinc-500 mr-1">Highlight:</span>
-          {COLOR_SWATCHES.map((hex) => (
-            <button
-              key={hex}
-              onClick={() => update('highlightColor', hex)}
-              style={{ backgroundColor: hex }}
-              className={`h-5 w-5 rounded-full border ${
-                style.highlightColor.toUpperCase() === hex
-                  ? 'border-white scale-110'
-                  : 'border-zinc-700'
-              }`}
-              title={hex}
-            />
-          ))}
+          <div className="grid grid-cols-10 gap-1.5">
+            {COLOR_SWATCHES.map((hex) => (
+              <button
+                key={`hl-${hex}`}
+                type="button"
+                onClick={() => update('highlightColor', hex)}
+                style={{ backgroundColor: hex }}
+                className={`h-5 w-5 rounded-full border transition-transform ${
+                  style.highlightColor.toUpperCase() === hex
+                    ? 'border-white scale-110 ring-1 ring-amber-400'
+                    : 'border-zinc-700 hover:scale-105'
+                }`}
+                title={`Highlight: ${hex}`}
+              />
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center justify-between pt-1">
